@@ -1,5 +1,6 @@
-import type { BachsProofReport, BachsProofResult, DeliveryOutcome, DeliveryRecord, ExpectedHttpStatus, ExpectedPaymentState, FinancialOutcome, InvariantViolation, ObservedPaymentState } from "@bachsproof/core";
+import type { BachsProofReport, BachsProofResult, DeliveryAssessment, DeliveryOutcome, DeliveryRecord, ExpectedHttpStatus, ExpectedPaymentState, FinancialOutcome, InvariantViolation, ObservedPaymentState, OverallOutcome } from "@bachsproof/core";
 import type { BachsProofCliRun, BachsProofSummary } from "./types.js";
+import { getOverallOutcome, hasDeliveryIssues } from "./runner.js";
 
 export const BACHS_PROOF_VERSION = "2.1.0";
 
@@ -64,6 +65,14 @@ function observedDescription(observed: ObservedPaymentState | undefined): string
 }
 
 function failureLabel(report: BachsProofReport): string | undefined {
+  if (report.financialOutcome === "FAIL" && (report.verification?.violations.length ?? 0) > 0) {
+    return "Financial invariant violation";
+  }
+  if (report.financialOutcome === "UNVERIFIED"
+    && report.financialAssertionExercised === false
+    && (report.failureType === "webhook-delivery" || report.failureType === "unexpected-http-response")) {
+    return "Financial verification incomplete";
+  }
   switch (report.failureType) {
     case "payment-preparation": return "Payment preparation failure";
     case "webhook-delivery": {
@@ -87,7 +96,9 @@ function failureLabel(report: BachsProofReport): string | undefined {
 }
 
 function statusLabel(result: BachsProofResult, enabled: boolean): string {
-  return color(result.passed ? "PASS" : "FAIL", result.passed ? ANSI.green : ANSI.red, enabled);
+  const outcome = getOverallOutcome(result);
+  const ansi = outcome === "PASS" ? ANSI.green : outcome === "FAIL" ? ANSI.red : ANSI.yellow;
+  return color(outcome, ansi, enabled);
 }
 
 function recordedDeliveryOutcome(delivery: DeliveryRecord): DeliveryOutcome {
@@ -120,6 +131,20 @@ function deliveryOutcomeLabel(outcome: DeliveryOutcome): { text: string; color: 
     case "unexpected-http-response": return { text: "FAIL", color: ANSI.red };
     default: return { text: "PASS", color: ANSI.green };
   }
+}
+
+function deliveryAssessment(report: BachsProofReport): DeliveryAssessment {
+  if (report.deliveryAssessment) return report.deliveryAssessment;
+  const outcomes = report.deliveries.map((delivery) => recordedDeliveryOutcome(delivery));
+  if (outcomes.some((outcome) => outcome !== "passed" && outcome !== "expected-rejection")) return "FAIL";
+  if (outcomes.includes("expected-rejection")) return "WARN";
+  return "PASS";
+}
+
+function deliveryAssessmentLabel(assessment: DeliveryAssessment): { text: string; color: string } {
+  if (assessment === "PASS") return { text: "PASS", color: ANSI.green };
+  if (assessment === "WARN") return { text: "WARN", color: ANSI.yellow };
+  return { text: "FAIL", color: ANSI.red };
 }
 
 function deliveryStatus(delivery: DeliveryRecord, enabled: boolean): string {
@@ -194,7 +219,7 @@ function paymentEvidenceLines(report: BachsProofReport): string[] {
 }
 
 function invariantViolations(report: BachsProofReport): InvariantViolation[] {
-  return report.verification?.violations ?? [];
+  return financialOutcome(report) === "FAIL" ? report.verification?.violations ?? [] : [];
 }
 
 function redactLines(lines: string[], redact: (value: string) => string): string[] {
@@ -204,6 +229,8 @@ function redactLines(lines: string[], redact: (value: string) => string): string
 function scenarioDetail(run: BachsProofCliRun, enabled: boolean, redact: (value: string) => string): string[] {
   const { name, result } = run;
   const report = result.report;
+  const outcome = getOverallOutcome(result);
+  const assessment = deliveryAssessment(report);
   const lines: string[] = [
     `${statusLabel(result, enabled)}  ${name}`,
     `  Scenario: ${report.scenario}`,
@@ -226,8 +253,21 @@ function scenarioDetail(run: BachsProofCliRun, enabled: boolean, redact: (value:
     }
   }
 
+  const deliveryLabel = deliveryAssessmentLabel(assessment);
+  lines.push(`  Delivery assessment: ${color(deliveryLabel.text, deliveryLabel.color, enabled)}`);
   lines.push(`  Financial correctness: ${financialOutcomeText(report, enabled)}`);
+  const overallText = outcome === "PASS" && assessment !== "PASS" ? "PASS with delivery warnings" : outcome;
+  const overallColor = outcome === "PASS" ? ANSI.green : outcome === "FAIL" ? ANSI.red : ANSI.yellow;
+  lines.push(`  Overall: ${color(overallText, overallColor, enabled)}`);
   lines.push(...paymentEvidenceLines(report));
+
+  if (report.deliveryFailures && report.deliveryFailures.length > 0) {
+    lines.push(`  Delivery failures:`);
+    lines.push(...redactLines(report.deliveryFailures, redact).map((value) => `    - ${value}`));
+  } else if (report.deliveryWarnings && report.deliveryWarnings.length > 0) {
+    lines.push(`  Delivery warnings:`);
+    lines.push(...redactLines(report.deliveryWarnings, redact).map((value) => `    - ${value}`));
+  }
 
   const discrepancies = report.payments?.flatMap((payment, index) => financialDiscrepancies(payment.expected, payment.observed)
     .map((value) => `payment ${index + 1}: ${value}`)) ?? financialDiscrepancies(report.expected, report.observed);
@@ -242,13 +282,15 @@ function scenarioDetail(run: BachsProofCliRun, enabled: boolean, redact: (value:
     lines.push(...violations.map((violation) => `    - ${violation.id} ${violation.name}: ${violation.message}`));
   }
 
-  const failure = failureLabel(report);
+  const failure = outcome === "PASS" ? undefined : failureLabel(report);
   if (failure) {
     lines.push(`  Failure type: ${color(failure, ANSI.red, enabled)}`);
   }
-  if (report.errors.length > 0) {
+  const deliveryMessages = new Set([...(report.deliveryWarnings ?? []), ...(report.deliveryFailures ?? [])]);
+  const errors = report.errors.filter((error) => !deliveryMessages.has(error));
+  if (errors.length > 0) {
     lines.push(`  Explanation:`);
-    lines.push(...redactLines(report.errors, redact).map((error) => `    - ${error}`));
+    lines.push(...redactLines(errors, redact).map((error) => `    - ${error}`));
   }
   lines.push(`  Duration: ${durationMs(report)}ms`);
   return lines;
@@ -256,13 +298,11 @@ function scenarioDetail(run: BachsProofCliRun, enabled: boolean, redact: (value:
 
 function compactScenarioLine(run: BachsProofCliRun, enabled: boolean): string {
   const outcomes = [...new Set(run.result.report.deliveries.map((record) => recordedDeliveryOutcome(record)))];
-  const deliveryText = outcomes.length === 0
-    ? "NONE"
-    : outcomes.map((outcome) => {
-      const label = deliveryOutcomeLabel(outcome);
-      return color(label.text, label.color, enabled);
-    }).join("/");
-  return `${statusLabel(run.result, enabled)}  ${run.name}  Delivery: ${deliveryText}  Financial: ${financialOutcomeText(run.result.report, enabled)}  ${durationMs(run.result.report)}ms`;
+  const assessment = deliveryAssessment(run.result.report);
+  const deliveryLabel = deliveryAssessmentLabel(assessment);
+  const deliveryText = outcomes.length === 0 ? "NONE" : color(deliveryLabel.text, deliveryLabel.color, enabled);
+  const warningText = assessment === "PASS" ? "" : "  (delivery warning)";
+  return `${statusLabel(run.result, enabled)}  ${run.name}  Delivery: ${deliveryText}  Financial: ${financialOutcomeText(run.result.report, enabled)}${warningText}  ${durationMs(run.result.report)}ms`;
 }
 
 /** Render CLI results for people; JSON mode continues to use the raw result objects. */
@@ -290,8 +330,9 @@ export function formatHumanReadableReport(
   lines.push(
     "",
     "Final summary",
-    `  ${summary.total} scenario(s): ${summary.passed} passed, ${summary.failed} failed`,
+    `  ${summary.total} scenario(s): ${summary.passed} passed, ${summary.failed} failed, ${summary.unverified ?? 0} unverified`,
     `  Financial correctness: ${results.filter((run) => financialOutcome(run.result.report) === "PASS").length} PASS, ${results.filter((run) => financialOutcome(run.result.report) === "FAIL").length} FAIL, ${results.filter((run) => financialOutcome(run.result.report) === "UNVERIFIED").length} UNVERIFIED`,
+    `  Scenarios with delivery issues: ${summary.scenariosWithDeliveryIssues ?? results.filter((run) => hasDeliveryIssues(run.result.report)).length}`,
     `  Financial invariant violations: ${summary.financialViolations}`,
     `  Duration: ${summary.durationMs}ms`
   );

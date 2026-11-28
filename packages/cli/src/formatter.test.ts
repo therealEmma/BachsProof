@@ -118,6 +118,38 @@ describe("CLI human-readable formatter", () => {
     expect(output).toContain("Financial correctness: PASS");
   });
 
+  it("shows a financial PASS with delivery warnings", () => {
+    const message = "Webhook delivery server-error expected HTTP 2xx but received HTTP 503";
+    const run = fixtureRun({
+      overallOutcome: "PASS",
+      deliveryAssessment: "FAIL",
+      deliveryWarnings: [message],
+      deliveryFailures: [message],
+      deliveries: [{
+        ...fixtureRun().result.report.deliveries[0]!,
+        status: 503,
+        deliveryOutcome: "infrastructure-failure",
+        responseBody: "temporary failure"
+      }],
+      errors: [message]
+    });
+    const output = formatHumanReadableReport([run], {
+      total: 1,
+      passed: 1,
+      failed: 0,
+      financiallyVerified: 1,
+      financiallyUnverified: 0,
+      financialViolations: 0,
+      durationMs: 42
+    }, { useColor: false });
+
+    expect(output).toContain("Overall: PASS with delivery warnings");
+    expect(output).toContain("Delivery assessment: FAIL");
+    expect(output).toContain("Delivery failures:");
+    expect(output).toContain("Response body: temporary failure");
+    expect(output).not.toContain("Failure type:");
+  });
+
   it("shows fixture-based invariant evidence and compact full-suite failures", () => {
     const passing = fixtureRun();
     const failing = fixtureRun({

@@ -3,8 +3,10 @@ title: "Understanding results"
 description: "Read plain-language financial correctness results."
 ---
 
-A scenario passes only when payment preparation, webhook delivery, financial
-verification, and all applicable financial rules succeed.
+A scenario passes when its financial assertion was meaningfully exercised and
+the application finished in the expected financial state. Webhook delivery is
+reported separately so a delivery problem cannot hide a verified financial
+result.
 
 The following examples use representative fixture data.
 
@@ -19,7 +21,9 @@ PASS  Sequential duplicate webhook
   Webhook deliveries:
     PASS HTTP 200 collection.succeeded
     ALLOWED REJECTION HTTP 409 collection.succeeded
+  Delivery assessment: WARN
   Financial correctness: PASS
+  Overall: PASS with delivery warnings
   Expected: 1 credit(s), totalling NGN 5,000.00 (500000 minor units) (eligible)
   Observed: 1 credit(s), totalling NGN 5,000.00 (500000 minor units); currency NGN; status PAID
   Duration: 38ms
@@ -71,8 +75,9 @@ FAIL  Concurrent duplicate credit
     - INV-001 Unique Credit: Payment test-payment-123 created 2 credits
 
 Final summary
-  2 scenario(s): 1 passed, 1 failed
+  2 scenario(s): 1 passed, 1 failed, 0 unverified
   Financial correctness: 1 PASS, 1 FAIL, 0 UNVERIFIED
+  Scenarios with delivery issues: 1
   Financial invariant violations: 1
   Duration: 80ms
 ```
@@ -80,6 +85,20 @@ Final summary
 These identifiers and timings are not from a real payment. For an ineligible
 scenario, the expected line is
 `0 credit(s), totalling NGN 0.00`, not a successful-payment expectation.
+
+## Financial-first outcomes
+
+| Outcome | Meaning | Exit code |
+| --- | --- | --- |
+| `PASS` | Financial verification completed, the assertion was meaningfully exercised, and all invariants passed. Delivery issues may appear as warnings. | `0` |
+| `FAIL` | Financial verification completed and one or more financial invariants failed. | Non-zero |
+| `UNVERIFIED` | Verification timed out, failed, or did not provide enough evidence that the application processed the scenario. | Non-zero |
+
+For example, if a webhook returns `500` but the verifier finds one fresh,
+correct credit and the expected ledger evidence, the scenario is `PASS` with a
+delivery warning. If the webhook failed and the verifier only sees an
+unchanged empty state, BachsProof reports `UNVERIFIED`; it does not call that
+financially correct.
 
 ## Delivery and financial outcomes
 
@@ -114,10 +133,15 @@ The report therefore has an independent financial outcome:
   window or the callback timed out.
 
 An unexpected delivery response can appear beside financial `PASS` when the
-application already committed the correct state, but the overall scenario
-still fails because delivery was not acceptable. An allowed rejection beside
-financial `UNVERIFIED` also fails. Missing evidence is never displayed as
-zero credits.
+application already committed the correct state. The overall scenario remains
+`PASS` with a delivery warning. Authentication, authorization, network, and
+server-side failures remain visible in the delivery classification and JSON
+diagnostics. Missing evidence is never displayed as zero credits.
+
+The JSON report adds `overallOutcome`, `deliveryAssessment`,
+`financialAssertionExercised`, `deliveryWarnings`, and `deliveryFailures`.
+Older report fields remain available, including response status, response body,
+`financialOutcome`, invariant identifiers, and `errors`.
 
 The CLI captures actual response bodies and redacts the configured test secret
 when it prints them. JSON mode keeps the raw machine-readable delivery and

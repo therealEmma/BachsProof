@@ -47,6 +47,13 @@ acknowledgment. A duplicate, stale, ineligible, underpaid, or failed event may
 allow `400`, `409`, or `422` when that particular delivery declares those
 responses. Financial verification is still required in every case.
 
+Scenario assessment is financial-first. A scenario with a verified, meaningfully
+exercised financial assertion can be `PASS` with delivery warnings, including
+an allowed stale-event rejection or an unexpected response after the correct
+credit was committed. A verified invariant violation is `FAIL`. If a delivery
+fails and the verifier only sees an unchanged empty state, the result is
+`UNVERIFIED` because the scenario was not meaningfully exercised.
+
 | Scenario | Synthetic event types | Delivery expectation |
 | --- | --- | --- |
 | `sequential-duplicate-webhook` | `collection.succeeded` twice | First delivery `2xx`; duplicate delivery `2xx`, `400`, `409`, or `422` |

@@ -1,6 +1,6 @@
 import { createJiti } from "jiti";
 import { resolve } from "node:path";
-import { BachsProof, SUPPORTED_SCENARIOS, type PaymentEvent, type PaymentReferenceCreator, type ProviderAdapter, type ScenarioName } from "@bachsproof/core";
+import { BachsProof, SUPPORTED_SCENARIOS, type BachsProofReport, type BachsProofResult, type DeliveryRecord, type OverallOutcome, type PaymentEvent, type PaymentReferenceCreator, type ProviderAdapter, type ScenarioName } from "@bachsproof/core";
 import { bachsAdapter, signBachsWebhook } from "@bachsproof/bachs";
 import type { BachsProofCliRun, BachsProofConfig, BachsProofSummary, RunConfigOptions } from "./types.js";
 
@@ -142,18 +142,47 @@ export async function runConfig(config: BachsProofConfig, options: RunConfigOpti
   return results;
 }
 
+/** Resolve the financial-first outcome, including reports written by older v2 runners. */
+export function getOverallOutcome(result: BachsProofResult): OverallOutcome {
+  const report = result.report;
+  if (report.overallOutcome) return report.overallOutcome;
+  if (!report.financiallyVerified || report.financialOutcome === "UNVERIFIED") return "UNVERIFIED";
+  if (report.financialOutcome === "FAIL" || report.verification?.passed === false) return "FAIL";
+  return "PASS";
+}
+
+export function exitCodeForResults(results: BachsProofCliRun[]): number {
+  return results.some(({ result }) => getOverallOutcome(result) !== "PASS") ? 1 : 0;
+}
+
+function legacyDeliveryHasIssue(delivery: DeliveryRecord): boolean {
+  if (delivery.deliveryOutcome) return delivery.deliveryOutcome !== "passed";
+  if (delivery.error || delivery.status === undefined) return true;
+  return delivery.status < 200 || delivery.status >= 300;
+}
+
+/** Count delivery issues at scenario level, without double-counting deliveries or messages. */
+export function hasDeliveryIssues(report: BachsProofReport): boolean {
+  return (report.deliveryWarnings?.length ?? 0) > 0
+    || (report.deliveryFailures?.length ?? 0) > 0
+    || report.deliveries.some(legacyDeliveryHasIssue);
+}
+
 export function summarizeRuns(results: BachsProofCliRun[]): BachsProofSummary {
   const durationMs = results.reduce((total, { result }) => {
     if (!result.report.completedAt) return total;
     return total + Math.max(0, Date.parse(result.report.completedAt) - Date.parse(result.report.startedAt));
   }, 0);
+  const outcomes = results.map(({ result }) => getOverallOutcome(result));
   return {
     total: results.length,
-    passed: results.filter(({ result }) => result.passed).length,
-    failed: results.filter(({ result }) => !result.passed).length,
+    passed: outcomes.filter((outcome) => outcome === "PASS").length,
+    failed: outcomes.filter((outcome) => outcome === "FAIL").length,
+    unverified: outcomes.filter((outcome) => outcome === "UNVERIFIED").length,
     financiallyVerified: results.filter(({ result }) => result.report.financiallyVerified).length,
     financiallyUnverified: results.filter(({ result }) => !result.report.financiallyVerified).length,
     financialViolations: results.reduce((total, { result }) => total + (result.report.verification?.violations.length ?? 0), 0),
+    scenariosWithDeliveryIssues: results.filter(({ result }) => hasDeliveryIssues(result.report)).length,
     durationMs
   };
 }

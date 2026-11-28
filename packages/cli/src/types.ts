@@ -35,9 +35,11 @@ export interface BachsProofSummary {
   total: number;
   passed: number;
   failed: number;
+  unverified?: number;
   financiallyVerified: number;
   financiallyUnverified: number;
   financialViolations: number;
+  scenariosWithDeliveryIssues?: number;
   durationMs: number;
 }
 

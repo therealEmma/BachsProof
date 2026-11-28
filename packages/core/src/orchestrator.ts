@@ -7,6 +7,8 @@ import type {
   BachsProofOptions,
   BachsProofReport,
   BachsProofResult,
+  DeliveryAssessment,
+  DeliveryOutcome,
   DeliveryRecord,
   ExpectedHttpStatus,
   FinancialVerificationContext,
@@ -46,13 +48,45 @@ function formatExpectedStatus(expected: ExpectedHttpStatus): string {
   return Array.isArray(expected) ? expected.map(String).join(", ") : String(expected);
 }
 
-function deliveryOutcome(status: number, accepted: boolean, expectedStatus: ExpectedHttpStatus | undefined): import("./types.js").DeliveryOutcome {
+function deliveryOutcome(status: number, accepted: boolean, expectedStatus: ExpectedHttpStatus | undefined): DeliveryOutcome {
   if (status === 401 || status === 403) return "authentication-failure";
   if (status === 429) return "rate-limit-failure";
   if (status >= 500 && status < 600) return "infrastructure-failure";
   if (accepted && expectedStatus !== undefined && status >= 400 && status < 500) return "expected-rejection";
   if (accepted) return "passed";
   return "unexpected-http-response";
+}
+
+function hasDeliveryFailure(deliveries: DeliveryRecord[]): boolean {
+  return deliveries.some((delivery) => delivery.deliveryOutcome !== "passed" && delivery.deliveryOutcome !== "expected-rejection");
+}
+
+function deliveryAssessment(report: BachsProofReport): DeliveryAssessment {
+  if (report.deliveries.some((delivery) => delivery.deliveryOutcome !== "passed" && delivery.deliveryOutcome !== "expected-rejection")) {
+    return "FAIL";
+  }
+  if (report.deliveries.some((delivery) => delivery.deliveryOutcome === "expected-rejection")) return "WARN";
+  return "PASS";
+}
+
+/**
+ * A completed callback is not automatically meaningful evidence when the
+ * webhook never reached the application. A fresh credit, ledger row, or
+ * explicit terminal payment state shows that the scenario was exercised.
+ */
+function meaningfullyExercised(observed: ObservedPaymentState, deliveries: DeliveryRecord[]): boolean {
+  if (!hasDeliveryFailure(deliveries)) return true;
+  if (observed.creditCount > 0 || observed.ledgerEntries.length > 0) return true;
+  return observed.status !== "UNKNOWN" && observed.status !== "PENDING";
+}
+
+function finalizeAssessment(report: BachsProofReport): void {
+  report.deliveryAssessment = deliveryAssessment(report);
+  report.overallOutcome = report.financialOutcome === "PASS"
+    ? "PASS"
+    : report.financialOutcome === "FAIL"
+      ? "FAIL"
+      : "UNVERIFIED";
 }
 
 function validateRunOptions(input: RunOptions): string | undefined {
@@ -193,8 +227,9 @@ export class BachsProof<TEvent extends PaymentEvent = PaymentEvent> {
       report.completedAt = new Date().toISOString();
     }
 
+    finalizeAssessment(report);
     return {
-      passed: report.errors.length === 0 && report.financiallyVerified && report.verification?.passed === true,
+      passed: report.overallOutcome === "PASS",
       report
     };
   }
@@ -271,9 +306,16 @@ export class BachsProof<TEvent extends PaymentEvent = PaymentEvent> {
         || (response.status >= 500 && response.status < 600);
       const accepted = forcedFailure ? false : expectedByScenario;
       delivery.deliveryOutcome = deliveryOutcome(response.status, accepted, expectedStatus);
-      if (!accepted) {
+      if (delivery.deliveryOutcome === "expected-rejection") {
+        report.deliveryWarnings ??= [];
+        report.deliveryWarnings.push(`Webhook delivery ${participantId} returned an allowed rejection HTTP ${response.status}`);
+      } else if (!accepted) {
         const expectedText = expectedStatus === undefined ? "a successful HTTP response" : `HTTP ${formatExpectedStatus(expectedStatus)}`;
         delivery.error = `Webhook delivery ${participantId} expected ${expectedText} but received HTTP ${response.status}`;
+        report.deliveryWarnings ??= [];
+        report.deliveryWarnings.push(delivery.error);
+        report.deliveryFailures ??= [];
+        report.deliveryFailures.push(delivery.error);
         report.errors.push(delivery.error);
         report.failureType ??= "unexpected-http-response";
       }
@@ -283,7 +325,12 @@ export class BachsProof<TEvent extends PaymentEvent = PaymentEvent> {
         ? `request timed out after ${DEFAULT_DELIVERY_TIMEOUT_MS}ms`
         : error instanceof Error ? error.message : String(error);
       delivery.deliveryOutcome = "network-failure";
-      report.errors.push(`Webhook delivery ${participantId} failed: ${delivery.error}`);
+      const deliveryError = `Webhook delivery ${participantId} failed: ${delivery.error}`;
+      report.deliveryWarnings ??= [];
+      report.deliveryWarnings.push(deliveryError);
+      report.deliveryFailures ??= [];
+      report.deliveryFailures.push(deliveryError);
+      report.errors.push(deliveryError);
       report.failureType ??= "webhook-delivery";
     } finally {
       delivery.completedAt = new Date().toISOString();
@@ -329,17 +376,28 @@ export class BachsProof<TEvent extends PaymentEvent = PaymentEvent> {
     }
 
     if (results.length !== verificationCases.length) return;
-    report.financiallyVerified = true;
     report.observed = results[0]?.observed;
-    report.verification = {
+    const verification = {
       passed: results.every((result) => result.verification.passed),
       violations: results.flatMap((result) => result.verification.violations)
     };
-    report.financialOutcome = report.verification.passed ? "PASS" : "FAIL";
+    report.verification = verification;
     if (results.length > 1) report.payments = results;
-    if (!report.verification.passed) {
+    const exercised = results.every((result) => meaningfullyExercised(
+      result.observed,
+      report.deliveries.filter((delivery) => delivery.reference === result.event.reference)
+    ));
+    report.financialAssertionExercised = exercised;
+    report.financiallyVerified = exercised;
+    report.financialOutcome = !exercised
+      ? "UNVERIFIED"
+      : verification.passed ? "PASS" : "FAIL";
+    if (!exercised) {
+      report.failureType ??= "financial-verification";
+      report.errors.push("Financial verification returned a state without enough evidence that the scenario was meaningfully exercised after delivery failed; financial correctness is UNVERIFIED");
+    } else if (!verification.passed) {
       report.failureType ??= "invariant-violation";
-      report.errors.push(...report.verification.violations.map((violation) => `${violation.id}: ${violation.message}`));
+      report.errors.push(...verification.violations.map((violation) => `${violation.id}: ${violation.message}`));
     }
   }
 
@@ -371,6 +429,9 @@ export class BachsProof<TEvent extends PaymentEvent = PaymentEvent> {
       expected: { reference, eligible: false, amountMinor: event.amountMinor, currency: event.currency, expectedCreditCount: 0 },
       financiallyVerified: false,
       financialOutcome: "UNVERIFIED",
+      financialAssertionExercised: false,
+      overallOutcome: "UNVERIFIED",
+      deliveryAssessment: "PASS",
       deliveries: [],
       errors: [message],
       failureType,

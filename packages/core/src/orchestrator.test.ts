@@ -36,6 +36,23 @@ async function webhook(status = 200, body = "accepted"): Promise<{ url: string; 
   return { url: `http://127.0.0.1:${address.port}/webhooks/payment`, requests };
 }
 
+async function webhookSequence(statuses: number[], bodies = statuses.map(() => "accepted")): Promise<{ url: string; requests: number[] }> {
+  const requests: number[] = [];
+  const server = createServer((_request, response) => {
+    const index = requests.length;
+    requests.push(1);
+    const status = statuses[Math.min(index, statuses.length - 1)] ?? 200;
+    response.statusCode = status;
+    if (status >= 300 && status < 400) response.setHeader("location", "/redirected");
+    response.end(bodies[Math.min(index, bodies.length - 1)] ?? "accepted");
+  });
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("test webhook server did not start");
+  return { url: `http://127.0.0.1:${address.port}/webhooks/payment`, requests };
+}
+
 const passingVerifier: FinancialVerifier = (reference, context) => ({
   reference,
   creditCount: context?.expectedOutcome.eligible ? 1 : 0,
@@ -71,6 +88,37 @@ function plannedProvider(expectedStatus: ExpectedHttpStatus, eligible = true): P
   };
 }
 
+function outOfOrderProvider(): ProviderAdapter {
+  const base = provider();
+  return {
+    ...base,
+    createScenario(_scenario, input) {
+      const newer = base.createPayment({
+        reference: input.reference,
+        amountMinor: input.amountMinor ?? 500_000,
+        currency: input.currency ?? "NGN"
+      });
+      const older = { ...newer, id: "evt-old", status: "EXPIRED" };
+      return {
+        deliveries: [
+          { event: newer, participantId: "newer-success", expectedStatus: "2xx" },
+          { event: older, participantId: "older-expired", expectedStatus: ["2xx", 400, 409, 422] }
+        ],
+        verification: [{
+          event: newer,
+          expected: {
+            reference: newer.reference,
+            eligible: true,
+            amountMinor: newer.amountMinor,
+            currency: newer.currency,
+            expectedCreditCount: 1
+          }
+        }]
+      };
+    }
+  };
+}
+
 describe("BachsProof v2 runner", () => {
   it("requires both application callbacks", () => {
     expect(() => new BachsProof({ provider: provider(), webhookUrl: "http://127.0.0.1:1/hook", createPayment: () => "x" } as never)).toThrow("verify callback");
@@ -97,7 +145,7 @@ describe("BachsProof v2 runner", () => {
     expect(result.report.payments).toHaveLength(2);
   });
 
-  it("fails when HTTP delivery is unsuccessful even if financial evidence is available", async () => {
+  it("passes financially when HTTP delivery is unsuccessful but evidence is available", async () => {
     const target = await webhook(503);
     const result = await new BachsProof({
       provider: provider(),
@@ -106,7 +154,11 @@ describe("BachsProof v2 runner", () => {
       verify: passingVerifier
     }).run({ scenario: "sequential-duplicate-webhook" });
 
-    expect(result.passed).toBe(false);
+    expect(result.passed).toBe(true);
+    expect(result.report.overallOutcome).toBe("PASS");
+    expect(result.report.deliveryAssessment).toBe("FAIL");
+    expect(result.report.deliveryWarnings).toHaveLength(2);
+    expect(result.report.deliveryFailures).toHaveLength(2);
     expect(result.report.financiallyVerified).toBe(true);
     expect(result.report.financialOutcome).toBe("PASS");
     expect(result.report.failureType).toBe("unexpected-http-response");
@@ -124,7 +176,9 @@ describe("BachsProof v2 runner", () => {
       verify: passingVerifier
     }).run({ scenario: "sequential-duplicate-webhook" });
 
-    expect(result.passed).toBe(false);
+    expect(result.passed).toBe(true);
+    expect(result.report.overallOutcome).toBe("PASS");
+    expect(result.report.deliveryAssessment).toBe("FAIL");
     expect(result.report.deliveries[0]?.deliveryOutcome).toBe("infrastructure-failure");
     expect(result.report.financialOutcome).toBe("PASS");
   });
@@ -138,7 +192,9 @@ describe("BachsProof v2 runner", () => {
       verify: passingVerifier
     }).run({ scenario: "sequential-duplicate-webhook" });
 
-    expect(result.passed).toBe(false);
+    expect(result.passed).toBe(true);
+    expect(result.report.overallOutcome).toBe("PASS");
+    expect(result.report.deliveryAssessment).toBe("FAIL");
     expect(result.report.financialOutcome).toBe("PASS");
     expect(result.report.deliveries[0]?.deliveryOutcome).toBe("unexpected-http-response");
     expect(result.report.deliveries[0]?.responseBody).toBe("malformed webhook");
@@ -153,7 +209,9 @@ describe("BachsProof v2 runner", () => {
       verify: passingVerifier
     }).run({ scenario: "sequential-duplicate-webhook" });
 
-    expect(result.passed).toBe(false);
+    expect(result.passed).toBe(true);
+    expect(result.report.overallOutcome).toBe("PASS");
+    expect(result.report.deliveryAssessment).toBe("FAIL");
     expect(result.report.financialOutcome).toBe("PASS");
     expect(result.report.deliveries[0]?.deliveryOutcome).toBe("authentication-failure");
   });
@@ -210,7 +268,9 @@ describe("BachsProof v2 runner", () => {
       verify: passingVerifier
     }).run({ scenario: "concurrent-unique-payments" });
 
-    expect(result.passed).toBe(false);
+    expect(result.passed).toBe(true);
+    expect(result.report.overallOutcome).toBe("PASS");
+    expect(result.report.deliveryAssessment).toBe("FAIL");
     expect(result.report.deliveries[0]?.deliveryOutcome).toBe("unexpected-http-response");
     expect(result.report.financialOutcome).toBe("PASS");
   });
@@ -224,7 +284,9 @@ describe("BachsProof v2 runner", () => {
       verify: passingVerifier
     }).run({ scenario: "sequential-duplicate-webhook" });
 
-    expect(result.passed).toBe(false);
+    expect(result.passed).toBe(true);
+    expect(result.report.overallOutcome).toBe("PASS");
+    expect(result.report.deliveryAssessment).toBe("FAIL");
     expect(target.requests).toHaveLength(2);
     expect(result.report.deliveries[0]?.status).toBe(status);
     expect(result.report.deliveries[0]?.deliveryOutcome).toBe("unexpected-http-response");
@@ -239,7 +301,9 @@ describe("BachsProof v2 runner", () => {
       verify: passingVerifier
     }).run({ scenario: "sequential-duplicate-webhook" });
 
-    expect(result.passed).toBe(false);
+    expect(result.passed).toBe(true);
+    expect(result.report.overallOutcome).toBe("PASS");
+    expect(result.report.deliveryAssessment).toBe("FAIL");
     expect(result.report.deliveries[0]?.deliveryOutcome).toBe("authentication-failure");
   });
 
@@ -252,7 +316,9 @@ describe("BachsProof v2 runner", () => {
       verify: passingVerifier
     }).run({ scenario: "sequential-duplicate-webhook" });
 
-    expect(result.passed).toBe(false);
+    expect(result.passed).toBe(true);
+    expect(result.report.overallOutcome).toBe("PASS");
+    expect(result.report.deliveryAssessment).toBe("FAIL");
     expect(result.report.deliveries[0]?.deliveryOutcome).toBe("unexpected-http-response");
   });
 
@@ -265,7 +331,9 @@ describe("BachsProof v2 runner", () => {
       verify: passingVerifier
     }).run({ scenario: "sequential-duplicate-webhook" });
 
-    expect(result.passed).toBe(false);
+    expect(result.passed).toBe(true);
+    expect(result.report.overallOutcome).toBe("PASS");
+    expect(result.report.deliveryAssessment).toBe("FAIL");
     expect(result.report.deliveries[0]?.deliveryOutcome).toBe("rate-limit-failure");
   });
 
@@ -277,7 +345,9 @@ describe("BachsProof v2 runner", () => {
       verify: passingVerifier
     }).run({ scenario: "sequential-duplicate-webhook" });
 
-    expect(result.passed).toBe(false);
+    expect(result.passed).toBe(true);
+    expect(result.report.overallOutcome).toBe("PASS");
+    expect(result.report.deliveryAssessment).toBe("FAIL");
     expect(result.report.deliveries[0]?.status).toBeUndefined();
     expect(result.report.deliveries[0]?.deliveryOutcome).toBe("network-failure");
     expect(result.report.financialOutcome).toBe("PASS");
@@ -303,6 +373,48 @@ describe("BachsProof v2 runner", () => {
     expect(result.passed).toBe(false);
     expect(result.report.deliveries[0]?.deliveryOutcome).toBe("expected-rejection");
     expect(result.report.financialOutcome).toBe("UNVERIFIED");
+    expect(result.report.overallOutcome).toBe("UNVERIFIED");
+  });
+
+  it("passes an out-of-order financial result with a delivery warning", async () => {
+    const target = await webhookSequence([202, 400], ["accepted asynchronously", "stale event rejected"]);
+    const result = await new BachsProof({
+      provider: outOfOrderProvider(),
+      webhookUrl: target.url,
+      createPayment: () => "PAY-OUT-OF-ORDER",
+      verify: passingVerifier
+    }).run({ scenario: "out-of-order-events", amountMinor: 500_000, currency: "NGN" });
+
+    expect(result.passed).toBe(true);
+    expect(result.report.overallOutcome).toBe("PASS");
+    expect(result.report.financialOutcome).toBe("PASS");
+    expect(result.report.deliveryAssessment).toBe("WARN");
+    expect(result.report.deliveries.map((delivery) => delivery.status)).toEqual([202, 400]);
+    expect(result.report.deliveries.map((delivery) => delivery.deliveryOutcome)).toEqual(["passed", "expected-rejection"]);
+    expect(result.report.observed).toMatchObject({ creditCount: 1, creditedAmountMinor: 500_000, currency: "NGN" });
+  });
+
+  it("reports UNVERIFIED when a failed delivery leaves no meaningful evidence", async () => {
+    const target = await webhook(503, "not processed");
+    const result = await new BachsProof({
+      provider: provider(),
+      webhookUrl: target.url,
+      createPayment: () => "PAY-NOT-EXERCISED",
+      verify: (reference) => ({
+        reference,
+        creditCount: 0,
+        creditedAmountMinor: 0,
+        currency: "NGN",
+        ledgerEntries: []
+      }),
+      financialVerification: { completionDeadlineMs: 10, pollIntervalMs: 1 }
+    }).run({ scenario: "sequential-duplicate-webhook" });
+
+    expect(result.passed).toBe(false);
+    expect(result.report.overallOutcome).toBe("UNVERIFIED");
+    expect(result.report.financialOutcome).toBe("UNVERIFIED");
+    expect(result.report.financialAssertionExercised).toBe(false);
+    expect(result.report.financiallyVerified).toBe(false);
   });
 
   it("fails financially when an allowed rejection still produces an unexpected credit", async () => {
@@ -323,7 +435,31 @@ describe("BachsProof v2 runner", () => {
     expect(result.passed).toBe(false);
     expect(result.report.deliveries[0]?.deliveryOutcome).toBe("expected-rejection");
     expect(result.report.financialOutcome).toBe("FAIL");
+    expect(result.report.overallOutcome).toBe("FAIL");
     expect(result.report.failureType).toBe("invariant-violation");
+  });
+
+  it("keeps financial invariant failures authoritative over delivery failures", async () => {
+    const target = await webhook(503, "server failure");
+    const result = await new BachsProof({
+      provider: plannedProvider(["2xx", 400, 409, 422], false),
+      webhookUrl: target.url,
+      createPayment: () => "PAY-SERVER-UNEXPECTED-CREDIT",
+      verify: (reference) => ({
+        reference,
+        creditCount: 1,
+        creditedAmountMinor: 500_000,
+        currency: "NGN",
+        ledgerEntries: [{ id: "credit-1", type: "payment", amountMinor: 500_000, currency: "NGN" }]
+      })
+    }).run({ scenario: "incorrect-payment-amount" });
+
+    expect(result.passed).toBe(false);
+    expect(result.report.overallOutcome).toBe("FAIL");
+    expect(result.report.financialOutcome).toBe("FAIL");
+    expect(result.report.deliveryAssessment).toBe("FAIL");
+    expect(result.report.failureType).toBe("unexpected-http-response");
+    expect(result.report.verification?.violations.map((violation) => violation.id)).toContain("INV-004");
   });
 
   it("rejects duplicate references from payment preparation", async () => {

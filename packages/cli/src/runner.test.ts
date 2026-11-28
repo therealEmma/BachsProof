@@ -98,4 +98,58 @@ describe("CLI configuration runner", () => {
     };
     await expect(runConfig(config, { testName: "not-a-scenario" })).rejects.toThrow("Unknown BachsProof scenario");
   });
+
+  it("counts scenarios with delivery issues once across every overall outcome", () => {
+    const makeRun = (
+      outcome: "PASS" | "FAIL" | "UNVERIFIED",
+      deliveryWarnings: string[] = [],
+      deliveryFailures: string[] = []
+    ) => ({
+      name: "Fixture scenario",
+      scenario: "sequential-duplicate-webhook" as const,
+      result: {
+        passed: outcome === "PASS",
+        report: {
+          reportVersion: "2.0" as const,
+          scenario: "sequential-duplicate-webhook" as const,
+          provider: "fixture",
+          startedAt: "2026-01-01T00:00:00.000Z",
+          completedAt: "2026-01-01T00:00:01.000Z",
+          paymentReference: "fixture-payment",
+          event: { reference: "fixture-payment", amountMinor: 100, currency: "NGN", status: "SUCCEEDED" },
+          expected: { reference: "fixture-payment", eligible: true, amountMinor: 100, currency: "NGN", expectedCreditCount: 1 },
+          deliveries: [{
+            deliveryId: "fixture-delivery",
+            participantId: "fixture-participant",
+            reference: "fixture-payment",
+            eventType: "collection.succeeded",
+            startedAt: "2026-01-01T00:00:00.000Z",
+            status: 202,
+            deliveryOutcome: "passed" as const
+          }],
+          financiallyVerified: outcome !== "UNVERIFIED",
+          financialOutcome: outcome === "UNVERIFIED" ? "UNVERIFIED" as const : outcome === "FAIL" ? "FAIL" as const : "PASS" as const,
+          verification: outcome === "UNVERIFIED" ? undefined : { passed: outcome === "PASS", violations: [] },
+          overallOutcome: outcome,
+          deliveryWarnings,
+          deliveryFailures,
+          errors: []
+        }
+      }
+    });
+
+    const summary = summarizeRuns([
+      makeRun("PASS", ["allowed rejection", "second warning"], ["delivery failure"]),
+      makeRun("FAIL", [], ["first failure", "second failure"]),
+      makeRun("UNVERIFIED", ["verification warning"])
+    ]);
+
+    expect(summary).toMatchObject({
+      total: 3,
+      passed: 1,
+      failed: 1,
+      unverified: 1,
+      scenariosWithDeliveryIssues: 3
+    });
+  });
 });

@@ -33,12 +33,20 @@ focused and the Bachs-shaped fixtures more accurate.
   authentication failures, rate limiting, network failures, and 5xx responses
   remain delivery failures.
 - Redirects are not followed during tests, so the original HTTP status and
-  response body remain available. Financial outcomes are reported separately
-  as `PASS`, `FAIL`, or `UNVERIFIED` and never bypass verification.
+  response body remain available. Financial-first outcomes are reported as
+  `PASS`, `FAIL`, or `UNVERIFIED`; verified financial correctness can pass with
+  delivery warnings, while financial FAIL and UNVERIFIED remain unsuccessful.
+- JSON reports now expose the overall outcome, delivery assessment, whether the
+  financial assertion was meaningfully exercised, and separate delivery
+  warnings and failures. A failed delivery with only an unchanged empty state
+  is `UNVERIFIED`, not financial proof.
 - Ineligible outcomes are reported as zero expected credits totaling zero in the
   configured currency. Missing evidence is never displayed as zero.
-- JSON result objects, secret redaction, exit codes, callbacks, signing, and the
-  five invariant identifiers remain compatible with v2.0.0.
+- JSON result objects, secret redaction, callbacks, signing, and the five
+  invariant identifiers remain compatible with v2.0.0. The existing `passed`
+  boolean and CLI exit code now follow the financial-first outcome: delivery
+  problems alone do not make a verified financial PASS unsuccessful, while
+  financial `FAIL` and `UNVERIFIED` remain non-zero.
 - The publishable packages affected by this release are `@bachsproof/core`,
   `@bachsproof/bachs`, and `@bachsproof/cli`; they are marked `2.1.0` locally
   but have not been published.

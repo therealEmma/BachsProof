@@ -1,6 +1,6 @@
 import { initProject } from "./init.js";
 import { formatHumanReadableReport, shouldUseColor } from "./formatter.js";
-import { loadConfig, runConfig, summarizeRuns } from "./runner.js";
+import { exitCodeForResults, loadConfig, runConfig, summarizeRuns } from "./runner.js";
 
 function usage(): string {
   return `BachsProof
@@ -94,7 +94,6 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
   const config = await loadConfig(configPath);
   const results = await runConfig(config, { testName });
   const summary = summarizeRuns(results);
-  const failed = results.some(({ result }) => !result.passed);
   if (has(args, "--json")) {
     console.log(redact(JSON.stringify(results, null, 2), config.secret));
   } else {
@@ -103,7 +102,7 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
       redact: (value) => redact(value, config.secret)
     }));
   }
-  return failed ? 1 : 0;
+  return exitCodeForResults(results);
 }
 
 main().then((code) => {

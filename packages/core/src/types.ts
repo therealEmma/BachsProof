@@ -164,6 +164,12 @@ export type DeliveryOutcome =
 /** Financial correctness is independent from webhook transport. */
 export type FinancialOutcome = "PASS" | "FAIL" | "UNVERIFIED";
 
+/** Overall scenario result. Delivery problems do not override a financial PASS. */
+export type OverallOutcome = "PASS" | "FAIL" | "UNVERIFIED";
+
+/** Delivery health is reported separately from the overall financial result. */
+export type DeliveryAssessment = "PASS" | "WARN" | "FAIL";
+
 /** One attempted webhook delivery, including its HTTP outcome and timing. */
 export interface DeliveryRecord {
   deliveryId: string;
@@ -203,6 +209,15 @@ export interface BachsProofReport {
   financiallyVerified: boolean;
   /** Explicit financial result; UNVERIFIED never implies a zero balance. */
   financialOutcome?: FinancialOutcome;
+  /** True only when the observed state meaningfully exercised the assertion. */
+  financialAssertionExercised?: boolean;
+  /** Financial-first scenario result, independent of delivery health. */
+  overallOutcome?: OverallOutcome;
+  /** Delivery health remains visible even when overallOutcome is PASS. */
+  deliveryAssessment?: DeliveryAssessment;
+  /** Additive delivery diagnostics for JSON consumers. */
+  deliveryWarnings?: string[];
+  deliveryFailures?: string[];
   payments?: Array<{
     event: PaymentEvent;
     expected: ExpectedPaymentState;

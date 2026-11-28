@@ -29,9 +29,13 @@ import config from "../bachsproof.config.mjs";
 test("the application does not double-credit a payment", async () => {
   const [run] = await runConfig(config, { testName: "sequential-duplicate-webhook" });
   expect(run?.result.passed).toBe(true);
-  expect(run?.result.report.financiallyVerified).toBe(true);
+  expect(run?.result.report.overallOutcome).toBe("PASS");
+  expect(run?.result.report.financialOutcome).toBe("PASS");
 });
 ```
 
 The same `runConfig` call works in Jest or a custom Node script. Keep the
 application server, test database, and webhook secret isolated from production.
+`result.passed` is the financial-first exit decision: delivery warnings do not
+override a verified financial PASS, while `FAIL` and `UNVERIFIED` remain
+unsuccessful.

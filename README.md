@@ -81,9 +81,15 @@ Without a `--name`, BachsProof runs the five default scenarios. Optional
 scenarios can be selected through the `scenarios` config property or `--name`.
 Each webhook delivery has its own expected response. A 400, 409, or 422 is
 only an allowed rejection when that individual delivery declares it; a valid
-payment delivery still requires a 2xx response. Every scenario must complete
-financial verification before it can pass. An HTTP response alone is never
-enough.
+payment delivery still requires a 2xx response. Financial correctness is the
+primary scenario result: a meaningfully verified financial PASS can pass with
+delivery warnings, while financial FAIL and UNVERIFIED results return a
+non-zero exit code. An HTTP response alone is never enough. An unchanged empty
+database after a failed delivery is UNVERIFIED, not a financial pass.
+
+The human-readable report shows `PASS`, `FAIL`, or `UNVERIFIED` financial
+outcomes separately from delivery warnings and failures. Use `--json` when a
+machine-readable report is needed.
 
 A failed result explains the expected and observed financial state, for example:
 

@@ -18,7 +18,8 @@ run any supported scenario directly.
 ## Automated runs
 
 Use the JSON form in an automated job. The command returns a non-zero exit code
-when a scenario fails, so a failing financial check stops the job:
+for financial `FAIL` and `UNVERIFIED` results. A financially correct scenario
+can still return zero when delivery warnings are present:
 
 ```bash
 pnpm exec bachsproof test --json > bachsproof-results.json

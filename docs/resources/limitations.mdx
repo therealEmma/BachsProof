@@ -20,4 +20,6 @@ invariants to decide whether the saved state is correct.
 HTTP success is also not financial proof. A worker may acknowledge an event
 with `202` before it finishes, and an application may return a server error
 after committing its state. BachsProof reports delivery and financial outcomes
-separately, and a timeout or missing evidence remains `UNVERIFIED`.
+separately. A verified correct state can therefore be `PASS` with a delivery
+warning. A timeout, missing evidence, or an unchanged empty state after a
+failed delivery remains `UNVERIFIED`.
