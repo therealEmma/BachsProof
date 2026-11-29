@@ -3,14 +3,37 @@ title: "CLI"
 description: "Run BachsProof and interpret financial and delivery results."
 ---
 
-Run BachsProof from the application workspace with `pnpm`:
+Run BachsProof from the application workspace with your package manager:
 
-```bash
+<CodeGroup>
+```bash npm
+npx bachsproof init
+npx bachsproof test --name sequential-duplicate-webhook
+npx bachsproof test
+npx bachsproof test --json
+```
+
+```bash pnpm
 pnpm exec bachsproof init
 pnpm exec bachsproof test --name sequential-duplicate-webhook
 pnpm exec bachsproof test
 pnpm exec bachsproof test --json
 ```
+
+```bash Yarn
+yarn bachsproof init
+yarn bachsproof test --name sequential-duplicate-webhook
+yarn bachsproof test
+yarn bachsproof test --json
+```
+
+```bash Bun
+bunx bachsproof init
+bunx bachsproof test --name sequential-duplicate-webhook
+bunx bachsproof test
+bunx bachsproof test --json
+```
+</CodeGroup>
 
 `init` creates `bachsproof.config.mjs`. Implement its `createPayment()` and
 `verify()` callbacks before testing. Use `--config <path>` when the config is
@@ -106,10 +129,9 @@ Use the exit code for CI. Do not parse the colored human-readable output.
 
 ## JSON output
 
-`--json` writes the same `BachsProofCliRun[]` array returned by
-`runConfig(config)`. It does not add a separate summary wrapper. This abridged
-JSONC example shows the key fields; the comments mark provider payload details
-that were shortened for readability:
+`--json` writes a `BachsProofCliRun[]` JSON array. It does not add a separate
+summary wrapper. This abridged JSONC example shows the key fields; the comments
+mark provider payload details that were shortened for readability:
 
 ```jsonc
 [
@@ -200,9 +222,23 @@ Fields such as `deliveryWarnings`, `deliveryFailures`, and `payments` appear
 when applicable. Use the structured outcome fields instead of inferring
 financial correctness from HTTP statuses.
 
-```bash
+<CodeGroup>
+```bash npm
+npx bachsproof test --json > bachsproof-results.json
+```
+
+```bash pnpm
 pnpm exec bachsproof test --json > bachsproof-results.json
 ```
+
+```bash Yarn
+yarn bachsproof test --json > bachsproof-results.json
+```
+
+```bash Bun
+bunx bachsproof test --json > bachsproof-results.json
+```
+</CodeGroup>
 
 This command tests your application with local Bachs-shaped fixtures. It does
 not create a Bachs sandbox checkout. Use the official

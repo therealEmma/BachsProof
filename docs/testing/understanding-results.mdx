@@ -126,12 +126,12 @@ bad deliveries and three warning strings in one scenario still add only `1` to
 that counter. An allowed rejection counts as a delivery issue; a financial
 failure with only successful deliveries does not.
 
-## JSON and programmatic results
+## JSON results
 
-`bachsproof test --json` prints the same `BachsProofCliRun[]` array returned by
-`runConfig()`. It does not print a separate summary object. The following
-abridged example shows the shared nesting and outcome fields; delivery and
-financial evidence fields are omitted here:
+`bachsproof test --json` prints a `BachsProofCliRun[]` JSON array. It does not
+print a separate summary object. The following abridged example shows the CLI
+output's nesting and outcome fields; delivery and financial evidence fields are
+omitted here:
 
 ```json
 [
@@ -159,8 +159,8 @@ financial evidence fields are omitted here:
 The real report also contains the provider, payment and event, expected and
 observed state, verification result, every delivery, errors, and timestamps.
 `result.passed` is `true` exactly when `overallOutcome` is `PASS`.
-`summarizeRuns(results)` calculates the same outcome and delivery-issue counts
-used by the human-readable final summary.
+The human-readable CLI calculates aggregate outcome and delivery-issue counts
+for its final summary; JSON output keeps the per-scenario run array.
 
 The CLI redacts the configured test secret from terminal and JSON output.
 Invariant identifiers (`INV-001` through `INV-005`), response bodies, and

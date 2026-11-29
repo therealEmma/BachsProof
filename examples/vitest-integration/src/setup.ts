@@ -1,7 +1,7 @@
 import type { BachsProofConfig } from "@bachsproof/cli";
 import type { PaymentReferenceCreator, FinancialVerifier } from "@bachsproof/core";
 
-/** The same object can be passed to runConfig from Vitest, Jest, or a script. */
+/** Builds a config object for internal runner compatibility regression coverage. */
 export function createVitestBachsProof(
   webhookUrl: string,
   createPayment: PaymentReferenceCreator,

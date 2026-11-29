@@ -7,12 +7,19 @@ ledger records.
 
 Requires Node.js 22 or later.
 
-```bash
-pnpm add -D @bachsproof/cli
-pnpm exec bachsproof init
-pnpm exec bachsproof test --name sequential-duplicate-webhook
-pnpm exec bachsproof test
-```
+| Package manager | Install | Initialize |
+| --- | --- | --- |
+| npm | `npm install --save-dev @bachsproof/cli` | `npx bachsproof init` |
+| pnpm | `pnpm add --save-dev @bachsproof/cli` | `pnpm exec bachsproof init` |
+| Yarn | `yarn add --dev @bachsproof/cli` | `yarn bachsproof init` |
+| Bun | `bun add --dev @bachsproof/cli` | `bunx bachsproof init` |
+
+| Package manager | One scenario | Default suite |
+| --- | --- | --- |
+| npm | `npx bachsproof test --name sequential-duplicate-webhook` | `npx bachsproof test` |
+| pnpm | `pnpm exec bachsproof test --name sequential-duplicate-webhook` | `pnpm exec bachsproof test` |
+| Yarn | `yarn bachsproof test --name sequential-duplicate-webhook` | `yarn bachsproof test` |
+| Bun | `bunx bachsproof test --name sequential-duplicate-webhook` | `bunx bachsproof test` |
 
 `init` creates `bachsproof.config.mjs`. Its complete developer-facing shape is:
 
@@ -81,34 +88,18 @@ financial `PASS` remains overall `PASS` when delivery warnings exist. The CLI
 exits `0` only when every selected scenario is overall `PASS`; both `FAIL` and
 `UNVERIFIED` exit `1`.
 
-`--json` prints the same `BachsProofCliRun[]` array returned by `runConfig()`:
+`Scenarios with delivery issues` counts affected scenarios once, not individual
+deliveries or messages.
 
-```bash
-pnpm exec bachsproof test --json > bachsproof-results.json
-```
+`--json` prints an array of scenario results with the complete financial and
+delivery reports:
 
-## Programmatic use
-
-```ts
-import { loadConfig, runConfig, summarizeRuns } from "@bachsproof/cli";
-
-const config = await loadConfig("bachsproof.config.mjs");
-const runs = await runConfig(config);
-console.log(summarizeRuns(runs));
-
-if (runs.some(({ result }) => !result.passed)) process.exitCode = 1;
-```
-
-The exact runner signatures are:
-
-```ts
-loadConfig(configPath?: string): Promise<BachsProofConfig>;
-runConfig(config: BachsProofConfig, options?: { testName?: string }): Promise<BachsProofCliRun[]>;
-summarizeRuns(results: BachsProofCliRun[]): BachsProofSummary;
-```
-
-The summary's `scenariosWithDeliveryIssues` value counts affected scenarios
-once, not individual deliveries or messages.
+| Package manager | Save JSON output |
+| --- | --- |
+| npm | `npx bachsproof test --json > bachsproof-results.json` |
+| pnpm | `pnpm exec bachsproof test --json > bachsproof-results.json` |
+| Yarn | `yarn bachsproof test --json > bachsproof-results.json` |
+| Bun | `bunx bachsproof test --json > bachsproof-results.json` |
 
 ## Supported scenario identifiers
 

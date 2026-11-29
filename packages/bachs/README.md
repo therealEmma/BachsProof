@@ -1,35 +1,14 @@
 # `@bachsproof/bachs`
 
-Local Bachs-shaped fixtures, scenario plans, exact-money helpers, and webhook
-signing for BachsProof. The package is test-only: it does not call Bachs, create
-provider-side payments, or move money. `@bachsproof/cli` configures it
-automatically for normal use.
+The internal Bachs fixture and adapter package used by `@bachsproof/cli`. It
+provides local Bachs-shaped scenario data, exact-money behavior, and webhook
+signing. It does not call Bachs, create provider-side payments, or move money.
 
-```ts
-import { bachsAdapter, signBachsWebhook } from "@bachsproof/bachs";
-
-const provider = bachsAdapter({
-  mode: "mock",
-  customerId: "isolated-test-customer" // optional
-});
-
-const headers = signBachsWebhook(rawBody, testWebhookSecret);
-```
-
-The relevant signatures are:
-
-```ts
-bachsAdapter(options: {
-  mode: "mock";
-  customerId?: string;
-}): ProviderAdapter<BachsPaymentEvent>;
-
-signBachsWebhook(
-  rawBody: string | Uint8Array,
-  secret: string,
-  timestamp?: number
-): Record<string, string>;
-```
+Application projects should install `@bachsproof/cli`, run `bachsproof init`,
+configure `defineConfig()` with `createPayment()` and `verify()`, and execute
+scenarios with `bachsproof test`. The CLI configures this package automatically.
+Existing exports remain unchanged for compatibility, but they are not a
+separately documented integration path.
 
 All scenario references come from the application's `createPayment()` callback.
 Fixtures are delivery inputs only and never replace application payment records.
@@ -56,14 +35,3 @@ state is verified independently in every case.
 
 `401`, `403`, `429`, redirects, `5xx`, timeouts, and network errors remain
 delivery failures regardless of financial outcome.
-
-## Other exports
-
-- Fixtures and normalization: `createBachsMockFixture`,
-  `createBachsScenario`, `expectedBachsState`, `BachsWebhookEventSchema`,
-  `parseBachsWebhookEvent`, `normalizeBachsWebhookEvent`, and
-  `serializeBachsPaymentEvent`.
-- Exact money: `parseBachsMoney`, `compareBachsMoney`,
-  `toBachsMinorUnits`, `safeNumberMoney`, and `formatBachsMoney`.
-- Types: `BachsAdapterOptions`, `BachsFixtureOptions`, `BachsPaymentEvent`,
-  `BachsWebhookEvent`, `NormalizedBachsPayment`, and `ExactMoney`.

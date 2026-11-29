@@ -13,9 +13,23 @@ must be a positive safe integer.
 
 Use the exact identifier with `--name`, for example:
 
-```bash
+<CodeGroup>
+```bash npm
+npx bachsproof test --name "sequential-duplicate-webhook"
+```
+
+```bash pnpm
 pnpm exec bachsproof test --name "sequential-duplicate-webhook"
 ```
+
+```bash Yarn
+yarn bachsproof test --name "sequential-duplicate-webhook"
+```
+
+```bash Bun
+bunx bachsproof test --name "sequential-duplicate-webhook"
+```
+</CodeGroup>
 
 Scenario labels are case-sensitive; identifiers are the safest choice.
 
@@ -64,7 +78,7 @@ financial rows by provider event identity. Do not query only the first or
 For asynchronous processing, keep returning the real state with `pending: true`
 until the worker commits. BachsProof polls for ten seconds by default. Increase
 `verificationTimeoutMs` only when the application legitimately needs longer,
-and make the surrounding test runner's timeout longer than that value.
+and ensure any CI job timeout is longer than that value.
 
 ```text
 Financial correctness: UNVERIFIED
@@ -98,5 +112,5 @@ passed contributes `0`.
 
 They describe the same `BachsProofCliRun[]` results. Terminal output formats
 and groups the evidence; `--json` prints the raw run array and does not include
-the calculated summary. Use `summarizeRuns(results)` in programmatic code when
-you need the same counters as the terminal final summary.
+the calculated summary. Use the CLI exit code for pass/fail gating and inspect
+the structured outcome fields for per-scenario details.

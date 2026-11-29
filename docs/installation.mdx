@@ -5,21 +5,48 @@ description: "Install the single supported BachsProof package."
 
 Install the CLI as a development dependency:
 
-```bash
-pnpm add -D @bachsproof/cli
+<CodeGroup>
+```bash npm
+npm install --save-dev @bachsproof/cli
 ```
 
-For a pnpm workspace, choose where the BachsProof config will live:
-
-```bash
-# Config at the workspace root
-pnpm add -Dw @bachsproof/cli
-
-# Config inside one application package
-pnpm --filter <your-app-package> add -D @bachsproof/cli
+```bash pnpm
+pnpm add --save-dev @bachsproof/cli
 ```
 
-Run `pnpm install` first when you have just cloned an existing workspace.
+```bash Yarn
+yarn add --dev @bachsproof/cli
+```
+
+```bash Bun
+bun add --dev @bachsproof/cli
+```
+</CodeGroup>
+
+The commands above install into a standalone project or the current application
+workspace package. If `bachsproof.config.mjs` belongs at a monorepo root, use
+your package manager's workspace-root option instead. Run the CLI from the
+location that owns the config.
+
+When you have just cloned an existing project, install its dependencies first:
+
+<CodeGroup>
+```bash npm
+npm install
+```
+
+```bash pnpm
+pnpm install
+```
+
+```bash Yarn
+yarn install
+```
+
+```bash Bun
+bun install
+```
+</CodeGroup>
 
 The CLI installs the core runner and Bachs adapter automatically. You do not
 need to install another BachsProof package or modify your application to use an
@@ -28,9 +55,23 @@ SDK.
 Use Node.js 22 or later. Run the initializer from the directory that should
 contain the isolated application's configuration:
 
-```bash
+<CodeGroup>
+```bash npm
+npx bachsproof init
+```
+
+```bash pnpm
 pnpm exec bachsproof init
 ```
+
+```bash Yarn
+yarn bachsproof init
+```
+
+```bash Bun
+bunx bachsproof init
+```
+</CodeGroup>
 
 This creates only `bachsproof.config.mjs`. It refuses to overwrite an existing
 file unless you pass `--force`.

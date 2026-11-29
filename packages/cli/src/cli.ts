@@ -51,9 +51,15 @@ Open bachsproof.config.mjs and implement two callbacks:
 1. createPayment() creates a fresh payment in your isolated test application.
 2. verify() reads the committed payment and ledger records.
 
-Then run:
-  pnpm exec bachsproof test --name "sequential-duplicate-webhook"
-  pnpm exec bachsproof test
+Then run with your package manager:
+  npm:  npx bachsproof test --name "sequential-duplicate-webhook"
+        npx bachsproof test
+  pnpm: pnpm exec bachsproof test --name "sequential-duplicate-webhook"
+        pnpm exec bachsproof test
+  Yarn: yarn bachsproof test --name "sequential-duplicate-webhook"
+        yarn bachsproof test
+  Bun:  bunx bachsproof test --name "sequential-duplicate-webhook"
+        bunx bachsproof test
 
 Use a test-only application, database, queue, and webhook secret.
 `);

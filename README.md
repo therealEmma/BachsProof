@@ -2,7 +2,7 @@
 
 Beyond webhook delivery. Verify financial correctness.
 
-BachsProof is an independent, unofficial test tool for applications that
+BachsProof is a CLI-first, independent, unofficial test tool for applications that
 process Bachs payments. It sends simulated, signed payment webhooks to an
 isolated application and reads the payment and ledger records your application
 actually saved. It does not call Bachs, move money, or certify production
@@ -22,14 +22,17 @@ financial `PASS` can therefore be reported as `PASS with delivery warnings`.
 
 ## Install
 
-```bash
-pnpm add -D @bachsproof/cli
-pnpm exec bachsproof init
-```
+| Package manager | Install | Initialize |
+| --- | --- | --- |
+| npm | `npm install --save-dev @bachsproof/cli` | `npx bachsproof init` |
+| pnpm | `pnpm add --save-dev @bachsproof/cli` | `pnpm exec bachsproof init` |
+| Yarn | `yarn add --dev @bachsproof/cli` | `yarn bachsproof init` |
+| Bun | `bun add --dev @bachsproof/cli` | `bunx bachsproof init` |
 
-At a pnpm workspace root, install with `pnpm add -Dw @bachsproof/cli`. For one
-workspace package, use
-`pnpm --filter <your-app-package> add -D @bachsproof/cli`.
+In a workspace or monorepo, install the CLI in the package that will contain
+`bachsproof.config.mjs`, or at the workspace root if the config will live there.
+Use your package manager's normal workspace targeting option when installing
+from the root.
 
 The command creates one file: `bachsproof.config.mjs`.
 
@@ -104,11 +107,12 @@ BachsProof polls until processing completes or the verification deadline ends.
 
 ## Run the tests
 
-```bash
-pnpm exec bachsproof test --name "sequential-duplicate-webhook"
-pnpm exec bachsproof test
-pnpm exec bachsproof test --json
-```
+| Package manager | One scenario | Default suite | JSON output |
+| --- | --- | --- | --- |
+| npm | `npx bachsproof test --name "sequential-duplicate-webhook"` | `npx bachsproof test` | `npx bachsproof test --json` |
+| pnpm | `pnpm exec bachsproof test --name "sequential-duplicate-webhook"` | `pnpm exec bachsproof test` | `pnpm exec bachsproof test --json` |
+| Yarn | `yarn bachsproof test --name "sequential-duplicate-webhook"` | `yarn bachsproof test` | `yarn bachsproof test --json` |
+| Bun | `bunx bachsproof test --name "sequential-duplicate-webhook"` | `bunx bachsproof test` | `bunx bachsproof test --json` |
 
 Without a `--name`, BachsProof runs the five default scenarios. Optional
 scenarios can be selected through the `scenarios` config property or `--name`.
@@ -157,8 +161,8 @@ Final summary
 ```
 
 The delivery-issue counter counts affected scenarios, not individual deliveries
-or warning messages. JSON mode prints the same `BachsProofCliRun[]` objects
-returned by `runConfig()`, including `result.passed` and the complete report.
+or warning messages. JSON mode prints an array of scenario results, including
+`result.passed` and the complete report.
 
 ## Safety
 
@@ -166,9 +170,9 @@ Use a separate test application, database, background worker, and webhook
 secret. Create fresh test payment records for every scenario. Never point
 BachsProof at production. BachsProof does not delete your application data.
 
-Read the [documentation](docs/index.mdx) for the complete Prisma example,
-application-side payment concepts, scenario explanations, programmatic API,
-troubleshooting, and the [v1 to v2 changelog](docs/resources/changelog.mdx).
+Read the [documentation](docs/index.mdx) for guided installation,
+initialization, configuration, CLI testing, application-side payment concepts,
+scenario explanations, and troubleshooting.
 
 ## License and disclaimer
 

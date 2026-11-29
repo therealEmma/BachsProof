@@ -38,12 +38,12 @@
       {
         "group": "Integration",
         "icon": "plug",
-        "pages": ["integration/cli", "integration/programmatic-api", "case-studies/reference-wallet"]
+        "pages": ["integration/cli", "case-studies/reference-wallet"]
       },
       {
         "group": "Reference",
         "icon": "book-open",
-        "pages": ["reference/configuration", "reference/bachs-boundary", "resources/troubleshooting", "resources/changelog", "financial-invariants/index"]
+        "pages": ["reference/configuration", "reference/bachs-boundary", "resources/troubleshooting", "financial-invariants/index"]
       },
       {
         "group": "Safety and limits",

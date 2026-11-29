@@ -6,6 +6,8 @@ description: "What BachsProof can and cannot prove."
 BachsProof verifies the financial state visible during its observation window.
 It cannot prove that an incorrect credit will never appear after that window.
 
+Financial verification is only as reliable as the evidence returned by the application's verify() callback. Incomplete database queries, hardcoded values, or incorrectly scoped financial records may produce misleading results. Developers are responsible for ensuring their verification callbacks accurately represent the application's committed financial state.
+
 Ordinary concurrent delivery cannot guarantee every possible database race.
 Provider settlement, live Bachs behavior, network retries outside the test
 requests, and production infrastructure are outside the tool's claim.

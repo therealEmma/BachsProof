@@ -11,15 +11,32 @@ the record first.
 
 ## 2. Create the config file
 
-```bash
+<CodeGroup>
+```bash npm
+npm install --save-dev @bachsproof/cli
+npx bachsproof init
+```
+
+```bash pnpm
 pnpm add -D @bachsproof/cli
 pnpm exec bachsproof init
 ```
 
-At a pnpm workspace root, use `pnpm add -Dw @bachsproof/cli`. To install in
-one workspace package, use
-`pnpm --filter <your-app-package> add -D @bachsproof/cli`, then run the CLI from
-that package.
+```bash Yarn
+yarn add --dev @bachsproof/cli
+yarn bachsproof init
+```
+
+```bash Bun
+bun add --dev @bachsproof/cli
+bunx bachsproof init
+```
+</CodeGroup>
+
+The commands above install into a standalone project or the current application
+workspace package. If `bachsproof.config.mjs` belongs at a monorepo root, use
+your package manager's workspace-root option instead. Run the CLI from the
+location that owns the config.
 
 Open `bachsproof.config.mjs`. Set the four values and replace the two generated
 errors with your application code. `createPayment()` must insert a fresh test
@@ -53,24 +70,66 @@ Do not start the application or execute the tests. Provide the necessary command
 Review the generated implementation yourself. When you are ready, start the
 isolated application and run the command the agent provided, for example:
 
-```bash
+<CodeGroup>
+```bash npm
+npx bachsproof test
+```
+
+```bash pnpm
 pnpm exec bachsproof test
 ```
 
+```bash Yarn
+yarn bachsproof test
+```
+
+```bash Bun
+bunx bachsproof test
+```
+</CodeGroup>
+
 ## 3. Run one scenario
 
-```bash
+<CodeGroup>
+```bash npm
+npx bachsproof test --name "sequential-duplicate-webhook"
+```
+
+```bash pnpm
 pnpm exec bachsproof test --name "sequential-duplicate-webhook"
 ```
+
+```bash Yarn
+yarn bachsproof test --name "sequential-duplicate-webhook"
+```
+
+```bash Bun
+bunx bachsproof test --name "sequential-duplicate-webhook"
+```
+</CodeGroup>
 
 This creates one payment, sends the same signed webhook twice, reads the saved
 records, and checks that one credit exists.
 
 ## 4. Run the default scenarios
 
-```bash
+<CodeGroup>
+```bash npm
+npx bachsproof test
+```
+
+```bash pnpm
 pnpm exec bachsproof test
 ```
+
+```bash Yarn
+yarn bachsproof test
+```
+
+```bash Bun
+bunx bachsproof test
+```
+</CodeGroup>
 
 Use `--json` in CI or when saving a report for debugging.
 
