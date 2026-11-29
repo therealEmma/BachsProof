@@ -7,39 +7,39 @@ Before sending a webhook, BachsProof calls `createPayment()` to create the
 application record that the synthetic event will reference.
 
 This callback creates your local order or payment record. It does not create a
-Bachs checkout or provider-side payment.
+Bachs checkout or provider-side payment. The following is illustrative
+pseudocode, not executable code:
 
-```ts
-type CreatePayment = (context: {
-  scenario: ScenarioName;
-  amountMinor: number;
-  currency: string;
-  paymentIndex: number;
-  paymentCount: number;
-}) => string | Promise<string>;
+```text
+FUNCTION createPayment({ amountMinor, currency }):
+
+    reference = GENERATE_UNIQUE_REFERENCE()
+
+    CREATE payment in test database:
+        reference: reference
+        amountMinor: amountMinor
+        currency: currency
+        status: PENDING
+
+    RETURN reference
 ```
 
-- `amountMinor` is a non-negative safe integer in minor units.
-- `currency` is a three-letter uppercase ISO currency code.
-- `paymentIndex` is zero-based.
-- `paymentCount` is the number of logical payments in this scenario.
+`amountMinor` is a non-negative safe integer in minor units and `currency` is a
+three-letter uppercase ISO currency code. Adapt the CREATE operation to your
+existing order or payment schema, ORM, and transaction boundaries. Do not add
+BachsProof-specific `scenario`, `testSequence`, or other columns just to use
+this callback. A formal ledger is not mandatory; your existing committed
+payment and credit records are sufficient.
 
-```js
-async createPayment({ scenario, amountMinor, currency, paymentIndex }) {
-  const payment = await testDb.payment.create({
-    data: {
-      reference: crypto.randomUUID(),
-      scenario,
-      amountMinor,
-      currency,
-      testSequence: paymentIndex,
-      status: "PENDING"
-    }
-  });
+### Additional contextual inputs
 
-  return payment.reference;
-}
-```
+BachsProof also passes these contextual inputs to the callback. They are
+optional for your implementation and are useful for logging or correlation
+only when your existing application needs them:
+
+- `scenario`: the selected scenario identifier.
+- `paymentIndex`: the zero-based index of this logical payment.
+- `paymentCount`: the number of logical payments prepared for the scenario.
 
 Most scenarios call the callback once. A normal
 `concurrent-unique-payments` CLI run calls it twice, with `paymentIndex` values
@@ -52,6 +52,6 @@ throws, returns an empty value, or reuses a reference.
 
 Use the same isolated database that the application under test reads. Do not
 generate a fallback reference, reuse a production payment, or return an ID for
-a record that has not been committed yet. Prisma, SQL, an internal test helper,
-or another data layer is fine as long as it creates the real application state
-the webhook handler needs.
+a record that has not been committed yet. Any database, ORM, internal test
+helper, or other data layer is fine as long as it creates the real application
+state the webhook handler needs.

@@ -41,69 +41,68 @@ agent with the Quickstart prompt](docs/quickstart.mdx#integrate-with-an-ai-codin
 
 ## Configure two callbacks
 
-Set the webhook URL, a test-only secret, amount, and currency. Then implement
-the two callbacks in the generated file. In the example, `testApplication` is
-your own test-only database helper: `createPayment` inserts a pending payment
-and `readFinancialState` reads that payment and its ledger entries.
+Set the webhook URL, a test-only secret, `amountMinor`, and currency in the generated
+`defineConfig()` file. The callback logic below is illustrative pseudocode,
+not executable code. Adapt it to your existing database schema, ORM, and
+payment architecture; BachsProof does not require scenario or test-sequence
+columns, or a particular ledger implementation.
 
-```js
-import { defineConfig } from "@bachsproof/cli";
+```text
+FUNCTION createPayment({ amountMinor, currency }):
 
-export default defineConfig({
-  webhookUrl: "http://localhost:3000/webhooks/bachs",
-  secret: process.env.BACHS_WEBHOOK_SECRET ?? "",
-  amountMinor: 500000,
-  currency: "NGN",
+    reference = GENERATE_UNIQUE_REFERENCE()
 
-  async createPayment({ scenario, amountMinor, currency, paymentIndex, paymentCount }) {
-    const payment = await testApplication.createPayment({
-      scenario,
-      amountMinor,
-      currency,
-      paymentIndex,
-      paymentCount
-    });
-    return payment.reference;
-  },
+    CREATE payment in test database:
+        reference: reference
+        amountMinor: amountMinor
+        currency: currency
+        status: PENDING
 
-  async verify(reference, context) {
-    const state = await testApplication.readFinancialState({
-      reference,
-      eventIds: context?.eventIdentifiers ?? []
-    });
-    return {
-      reference,
-      creditCount: state.credits.length,
-      creditedAmountMinor: state.credits.reduce((sum, credit) => sum + credit.amountMinor, 0),
-      currency: state.credits[0]?.currency ?? state.currency,
-      status: state.status,
-      pending: state.pending,
-      ledgerEntries: state.credits.map((credit) => ({
-        id: String(credit.id),
-        type: String(credit.type),
-        amountMinor: credit.amountMinor,
-        currency: credit.currency
-      }))
-    };
-  }
-});
+    RETURN reference
+```
+
+```text
+FUNCTION verify(reference):
+
+    payment = FIND payment by reference
+
+    IF payment does not exist:
+        THROW "Payment not found"
+
+    credits = FIND ALL committed credits associated with reference
+
+    RETURN {
+        reference: reference,
+        creditCount: COUNT(credits),
+        creditedAmountMinor: SUM(credits.amountMinor),
+        currency: observed credit currency or payment currency,
+        status: payment.status,
+        pending: IS_PROCESSING_INCOMPLETE(payment),
+        ledgerEntries: credits mapped to financial evidence
+    }
 ```
 
 `createPayment()` creates a fresh payment record before a webhook is sent.
 `verify()` reads committed records after delivery. Return what the database
 contains, not the values you expect to see. Its query must return every credit
-connected to the payment or delivered event identities, including duplicate,
-wrong-amount, wrong-currency, and otherwise unexpected entries. Filtering those
-records out can create a false pass.
+connected to the payment, including duplicate, wrong-amount, wrong-currency,
+and otherwise unexpected entries. Filtering those records out can create a
+false pass.
 
 `creditCount`, `creditedAmountMinor`, and `currency` must summarize the records
-actually found. BachsProof does not recalculate those top-level fields from
-`ledgerEntries`.
+actually found. Preserve each credit's amount and currency in `ledgerEntries`
+when those records are available. BachsProof does not recalculate the top-level
+fields from `ledgerEntries`, and a formal ledger table is not mandatory.
 
 Amounts are integer minor units. `500000` means `NGN 5,000.00` in this
 example. BigInt values are accepted when they fit JavaScript's safe integer
 range. If a worker is still processing the webhook, return `pending: true`;
 BachsProof polls until processing completes or the verification deadline ends.
+
+The `createPayment()` callback also receives `scenario`, `paymentIndex`, and
+`paymentCount` as contextual inputs. Consume them only when your existing
+application needs them for logging, correlation, or selecting an existing
+payment flow; they are not required fields to store in your database.
 
 ## Run the tests
 

@@ -41,9 +41,55 @@ location that owns the config.
 Open `bachsproof.config.mjs`. Set the four values and replace the two generated
 errors with your application code. `createPayment()` must insert a fresh test
 payment and return its reference. `verify()` must read the saved payment and
-ledger state. See [Preparing payments](/testing/preparing-payments) and
-[Verifying financial records](/testing/verifying-financial-records) for the
-complete examples.
+committed financial state. Adapt the callbacks to your existing database
+schema, ORM, and payment architecture; do not add BachsProof-specific
+`scenario`, `testSequence`, or other columns. See [Preparing
+payments](/testing/preparing-payments) and [Verifying financial
+records](/testing/verifying-financial-records) for the full guidance.
+
+The following illustrative pseudocode is not executable code:
+
+```text
+FUNCTION createPayment({ amountMinor, currency }):
+
+    reference = GENERATE_UNIQUE_REFERENCE()
+
+    CREATE payment in test database:
+        reference: reference
+        amountMinor: amountMinor
+        currency: currency
+        status: PENDING
+
+    RETURN reference
+```
+
+```text
+FUNCTION verify(reference):
+
+    payment = FIND payment by reference
+
+    IF payment does not exist:
+        THROW "Payment not found"
+
+    credits = FIND ALL committed credits associated with reference
+
+    RETURN {
+        reference: reference,
+        creditCount: COUNT(credits),
+        creditedAmountMinor: SUM(credits.amountMinor),
+        currency: observed credit currency or payment currency,
+        status: payment.status,
+        pending: IS_PROCESSING_INCOMPLETE(payment),
+        ledgerEntries: credits mapped to financial evidence
+    }
+```
+
+`amountMinor` and `currency` are the inputs needed for the common
+`createPayment()` path. BachsProof also supplies `scenario`, `paymentIndex`,
+and `paymentCount` as optional context for logging or correlation when your
+existing application needs them. A formal ledger is not required; return all
+committed credit evidence available in your payment model, preserving each
+credit's amount and currency when those details exist.
 
 ## Integrate with an AI coding agent
 
@@ -60,7 +106,11 @@ https://bachs-proof.mintlify.app/llms-full.txt
 
 Inspect my database schema, webhook handlers, payment logic and financial records, including ledger entries where applicable.
 
-Implement BachsProof's `createPayment()` and `verify()` callbacks following the provided boilerplate code and using actual database records. Account for duplicate credits, incorrect amounts, unexpected currencies and asynchronous processing.
+Implement BachsProof's `createPayment()` and `verify()` callbacks using the
+illustrative pseudocode and my existing database schema, ORM, payment, webhook,
+and ledger architecture. Do not add BachsProof-specific scenario or test-
+sequence fields. Account for duplicate credits, incorrect amounts, unexpected
+currencies, and asynchronous processing; query all committed financial records.
 
 Use an isolated test environment and preserve existing application validation.
 

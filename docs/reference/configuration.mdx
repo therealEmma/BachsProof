@@ -4,53 +4,45 @@ description: "Configure payment preparation, financial verification, scenarios, 
 ---
 
 A BachsProof config connects generated webhook deliveries to your isolated test
-application. It has two callbacks: `createPayment()` prepares a real application
-record, and `verify()` reads the financial records produced by the application.
+application. Set `webhookUrl`, `secret`, `amountMinor`, and `currency` in
+`defineConfig()`, then adapt these illustrative pseudocode callbacks to your
+existing database schema, ORM, and payment architecture. They are not
+executable code. BachsProof does not require scenario/test-sequence columns or
+a formal ledger implementation.
 
-```ts
-import { defineConfig } from "@bachsproof/cli";
+```text
+FUNCTION createPayment({ amountMinor, currency }):
 
-export default defineConfig({
-  webhookUrl: "http://127.0.0.1:3000/webhooks/bachs",
-  secret: process.env.BACHS_WEBHOOK_SECRET ?? "",
-  amountMinor: 500_000,
-  currency: "NGN",
+    reference = GENERATE_UNIQUE_REFERENCE()
 
-  async createPayment({ scenario, amountMinor, currency, paymentIndex }) {
-    const payment = await testApplication.createPayment({
-      scenario,
-      amountMinor,
-      currency,
-      paymentIndex
-    });
-    return payment.reference;
-  },
+    CREATE payment in test database:
+        reference: reference
+        amountMinor: amountMinor
+        currency: currency
+        status: PENDING
 
-  async verify(reference) {
-    const payment = await database.payments.findByReference(reference);
-    const credits = await database.ledger.findAllByPaymentReference(reference);
+    RETURN reference
+```
 
-    return {
-      reference,
-      creditCount: credits.length,
-      creditedAmountMinor: credits.reduce((total, row) => total + row.amountMinor, 0),
-      // Report the currency actually credited; fall back to the payment only
-      // when no credit exists.
-      currency: credits[0]?.currency ?? payment.currency,
-      status: payment.status,
-      pending: payment.status === "PROCESSING",
-      ledgerEntries: credits.map((row) => ({
-        id: String(row.id),
-        type: row.type,
-        amountMinor: row.amountMinor,
-        currency: row.currency
-      }))
-    };
-  },
+```text
+FUNCTION verify(reference):
 
-  // Optional. The current runner waits 10 seconds by default.
-  verificationTimeoutMs: 20_000
-});
+    payment = FIND payment by reference
+
+    IF payment does not exist:
+        THROW "Payment not found"
+
+    credits = FIND ALL committed credits associated with reference
+
+    RETURN {
+        reference: reference,
+        creditCount: COUNT(credits),
+        creditedAmountMinor: SUM(credits.amountMinor),
+        currency: observed credit currency or payment currency,
+        status: payment.status,
+        pending: IS_PROCESSING_INCOMPLETE(payment),
+        ledgerEntries: credits mapped to financial evidence
+    }
 ```
 
 Use an isolated application, database, queue, and webhook secret. BachsProof
@@ -98,6 +90,19 @@ References must be non-empty and unique across the selected run.
 `concurrent-unique-payments` prepares one reference per participant; the other
 scenarios prepare one reference.
 
+### Additional preparation context
+
+The callback receives these additional contextual inputs, but they are optional
+for your implementation and do not require database columns:
+
+- `scenario`: the selected BachsProof scenario identifier.
+- `paymentIndex`: the zero-based index when a scenario prepares multiple
+  logical payments.
+- `paymentCount`: the total number of logical payments prepared for that run.
+
+Use them for logging, correlation, or an existing application workflow only
+when useful. The common path needs only `amountMinor` and `currency`.
+
 ## `verify()`
 
 The exact callback type is:
@@ -136,7 +141,8 @@ BachsProof does not derive `creditCount`, `creditedAmountMinor`, or the top-leve
 summary fields, so calculate them from the complete record set and keep them
 consistent with the returned entries. When a credit exists, report the currency
 actually credited rather than automatically copying the payment's expected
-currency.
+currency. A formal ledger implementation is not mandatory; equivalent
+committed payment and credit evidence is sufficient.
 
 Read **all** financial records associated with the payment reference. Do not
 filter the query to the expected event ID, amount, currency, or first credit.

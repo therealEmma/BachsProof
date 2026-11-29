@@ -23,11 +23,11 @@ export default defineConfig({
 
   // Before BachsProof sends a webhook, create a fresh payment record and
   // return its reference. Replace the example error with your test helper.
-  async createPayment({ scenario, amountMinor, currency, paymentIndex, paymentCount }) {
+  async createPayment({ amountMinor, currency }) {
     throw new Error(
       "Implement createPayment in bachsproof.config.mjs. " +
-      "Create an isolated test payment and return its non-empty reference for " +
-      scenario + " (" + (paymentIndex + 1) + " of " + paymentCount + ")."
+      "Create an isolated test payment using amountMinor and currency, then " +
+      "return its non-empty reference."
     );
     // Example:
     // const payment = await testApplication.createPayment({ amountMinor, currency });
@@ -46,7 +46,7 @@ export default defineConfig({
     //   reference,
     //   creditCount: credits.length,
     //   creditedAmountMinor: credits.reduce((sum, credit) => sum + credit.amountMinor, 0),
-    //   currency: payment.currency,
+    //   currency: credits[0]?.currency ?? payment.currency,
     //   status: payment.status,
     //   pending: false,
     //   ledgerEntries: credits.map((credit) => ({

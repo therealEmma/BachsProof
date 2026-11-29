@@ -7,56 +7,42 @@ An HTTP response does not prove that the right financial state was saved.
 `verify()` must independently query the application database after webhook
 delivery.
 
-## Callback contract
+## Callback inputs and returned evidence
 
-The callback can be synchronous or asynchronous. Existing one-argument
-callbacks remain valid; the optional second argument provides scenario and
-delivery context.
+The required callback input is the prepared payment `reference`. The callback
+may also receive optional scenario and delivery context; use that only to
+correlate records, never to manufacture a result. The callback can be
+synchronous or asynchronous.
 
-```ts
-type Verify = (
-  reference: string,
-  context?: {
-    scenario: ScenarioName;
-    paymentReference: string;
-    expected: ExpectedPaymentState;
-    expectedOutcome: {
-      eligible: boolean;
-      expectedCreditCount: number;
-      amountMinor: number;
-      currency: string;
-    };
-    events: PaymentEvent[];
-    eventIdentifiers: string[];
-    deliveries: DeliveryRecord[];
-  }
-) => FinancialVerificationInput | Promise<FinancialVerificationInput>;
+Return `reference`, `creditCount`, `creditedAmountMinor`, and `currency` from
+the committed records you actually find. `status`, `pending`, and
+`ledgerEntries` are optional properties; include `status` and `pending` when
+your application exposes processing state, and preserve each credit's id,
+type, amount, and currency in `ledgerEntries` when available. Amounts are
+non-negative integer minor units, and `currency` is a three-letter ISO code.
+
+The following is illustrative pseudocode, not executable code:
+
+```text
+FUNCTION verify(reference):
+
+    payment = FIND payment by reference
+
+    IF payment does not exist:
+        THROW "Payment not found"
+
+    credits = FIND ALL committed credits associated with reference
+
+    RETURN {
+        reference: reference,
+        creditCount: COUNT(credits),
+        creditedAmountMinor: SUM(credits.amountMinor),
+        currency: observed credit currency or payment currency,
+        status: payment.status,
+        pending: IS_PROCESSING_INCOMPLETE(payment),
+        ledgerEntries: credits mapped to financial evidence
+    }
 ```
-
-Return this shape:
-
-```ts
-interface FinancialVerificationInput {
-  reference: string;
-  creditCount: number;
-  creditedAmountMinor: number | bigint | string;
-  currency: string;
-  status?: string;
-  pending?: boolean;
-  ledgerEntries?: Array<{
-    id: string;
-    type: string;
-    amountMinor: number | bigint | string;
-    currency?: string;
-  }>;
-}
-```
-
-Amounts are non-negative integer minor units. Numbers must be safe integers;
-`bigint` and digit-only database strings are also accepted when they fit in the
-JavaScript safe-integer range. `currency` must be a three-letter ISO code.
-Omitted `status` becomes `UNKNOWN`, and omitted `ledgerEntries` becomes an empty
-array.
 
 ## Query broadly
 
@@ -70,46 +56,12 @@ records BachsProof needs to detect:
 - a credit created for an expired, underpaid, failed, or free checkout;
 - records created by a different event type for the same business payment.
 
-```js
-async verify(reference) {
-  const payment = await prisma.payment.findUnique({ where: { reference } });
-  if (!payment) {
-    throw new Error(`Payment ${reference} was not found in the test database`);
-  }
-
-  // Intentionally no amount, currency, status, or event-ID filter.
-  const credits = await prisma.walletCredit.findMany({
-    where: { paymentReference: reference }
-  });
-
-  const asMinorUnits = (value) =>
-    typeof value === "bigint" ? value : BigInt(value.toString());
-  const creditedAmountMinor = credits.reduce(
-    (total, credit) => total + asMinorUnits(credit.amountMinor),
-    0n
-  );
-
-  return {
-    reference,
-    creditCount: credits.length,
-    creditedAmountMinor,
-    // Report the currency actually credited when a credit exists.
-    currency: credits[0]?.currency ?? payment.currency,
-    status: payment.status,
-    pending: payment.status === "PROCESSING",
-    ledgerEntries: credits.map((credit) => ({
-      id: String(credit.id),
-      type: String(credit.type),
-      amountMinor: asMinorUnits(credit.amountMinor),
-      currency: credit.currency
-    }))
-  };
-}
-```
-
-Adapt the relation name to your schema, but preserve the broad query. If your
-ledger uses another correlation key, follow the prepared payment to all of its
-entries rather than trusting a client-supplied reference alone.
+Adapt the FIND operations to your existing schema, ORM, and payment
+architecture, but preserve the broad query. If your application has no formal
+ledger table, return equivalent committed credit evidence and omit
+`ledgerEntries` only when those details do not exist. If your ledger uses
+another correlation key, follow the prepared payment to all of its entries
+rather than trusting a client-supplied reference alone.
 
 ## Asynchronous processing and timeouts
 
