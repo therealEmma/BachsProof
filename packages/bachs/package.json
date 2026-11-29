@@ -1,6 +1,6 @@
 {
   "name": "@bachsproof/bachs",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Bachs-shaped test fixtures, signing helpers, and exact money utilities for BachsProof",
   "keywords": [
     "payments",
@@ -31,10 +31,21 @@
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "files": ["dist", "README.md", "LICENSE"],
-  "scripts": { "build": "tsup" },
-  "engines": { "node": ">=22" },
-  "dependencies": { "@bachsproof/core": "workspace:*", "zod": "^3.24.1" },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsup"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@bachsproof/core": "workspace:*",
+    "zod": "^3.24.1"
+  },
   "devDependencies": {
     "tsup": "^8.3.5",
     "typescript": "^5.7.2"

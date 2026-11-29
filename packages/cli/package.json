@@ -1,6 +1,6 @@
 {
   "name": "@bachsproof/cli",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "CLI for BachsProof financial correctness testing",
   "keywords": [
     "payments",
@@ -35,9 +35,17 @@
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "files": ["dist", "README.md", "LICENSE"],
-  "engines": { "node": ">=22" },
-  "scripts": { "build": "tsup" },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsup"
+  },
   "dependencies": {
     "@bachsproof/bachs": "workspace:*",
     "@bachsproof/core": "workspace:*",

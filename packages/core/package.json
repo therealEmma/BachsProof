@@ -1,6 +1,6 @@
 {
   "name": "@bachsproof/core",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Core financial correctness test runner for BachsProof applications",
   "keywords": [
     "payments",
@@ -32,9 +32,17 @@
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "files": ["dist", "README.md", "LICENSE"],
-  "scripts": { "build": "tsup" },
-  "engines": { "node": ">=22" },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsup"
+  },
+  "engines": {
+    "node": ">=22"
+  },
   "dependencies": {
     "undici": "^7.4.0",
     "zod": "^3.24.1"
