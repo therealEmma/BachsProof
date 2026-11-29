@@ -1,50 +1,150 @@
 ---
 title: "Verifying financial records"
-description: "Read committed payment and ledger state after webhook delivery."
+description: "Read every committed payment and ledger record after delivery."
 ---
 
-HTTP 200 only says that the route answered. `verify(reference)` must read the
-actual saved payment and credit rows.
+An HTTP response does not prove that the right financial state was saved.
+`verify()` must independently query the application database after webhook
+delivery.
 
-The official Bachs docs describe the provider event and its payment status. This
-page covers the application evidence that BachsProof needs after your handler
-has processed that event: the committed payment row and the ledger entries it
-created.
+## Callback contract
+
+The callback can be synchronous or asynchronous. Existing one-argument
+callbacks remain valid; the optional second argument provides scenario and
+delivery context.
+
+```ts
+type Verify = (
+  reference: string,
+  context?: {
+    scenario: ScenarioName;
+    paymentReference: string;
+    expected: ExpectedPaymentState;
+    expectedOutcome: {
+      eligible: boolean;
+      expectedCreditCount: number;
+      amountMinor: number;
+      currency: string;
+    };
+    events: PaymentEvent[];
+    eventIdentifiers: string[];
+    deliveries: DeliveryRecord[];
+  }
+) => FinancialVerificationInput | Promise<FinancialVerificationInput>;
+```
+
+Return this shape:
+
+```ts
+interface FinancialVerificationInput {
+  reference: string;
+  creditCount: number;
+  creditedAmountMinor: number | bigint | string;
+  currency: string;
+  status?: string;
+  pending?: boolean;
+  ledgerEntries?: Array<{
+    id: string;
+    type: string;
+    amountMinor: number | bigint | string;
+    currency?: string;
+  }>;
+}
+```
+
+Amounts are non-negative integer minor units. Numbers must be safe integers;
+`bigint` and digit-only database strings are also accepted when they fit in the
+JavaScript safe-integer range. `currency` must be a three-letter ISO code.
+Omitted `status` becomes `UNKNOWN`, and omitted `ledgerEntries` becomes an empty
+array.
+
+## Query broadly
+
+Retrieve every credit or ledger entry related to the reference. Do not use
+`findFirst()`, stop after one row, or filter by the expected amount, currency,
+event ID, or successful payment status. Those filters can hide exactly the
+records BachsProof needs to detect:
+
+- a second credit created by a duplicate delivery;
+- a credit with the wrong amount or currency;
+- a credit created for an expired, underpaid, failed, or free checkout;
+- records created by a different event type for the same business payment.
 
 ```js
 async verify(reference) {
   const payment = await prisma.payment.findUnique({ where: { reference } });
-  if (!payment) throw new Error(`Payment ${reference} was not found in the test database`);
-  const credits = await prisma.walletCredit.findMany({ where: { reference } });
-  const toMinorUnits = (value) => {
-    const number = typeof value === "bigint" ? Number(value) : value;
-    if (!Number.isSafeInteger(number)) throw new Error("financial amount exceeds the safe integer range");
-    return number;
-  };
+  if (!payment) {
+    throw new Error(`Payment ${reference} was not found in the test database`);
+  }
+
+  // Intentionally no amount, currency, status, or event-ID filter.
+  const credits = await prisma.walletCredit.findMany({
+    where: { paymentReference: reference }
+  });
+
+  const asMinorUnits = (value) =>
+    typeof value === "bigint" ? value : BigInt(value.toString());
+  const creditedAmountMinor = credits.reduce(
+    (total, credit) => total + asMinorUnits(credit.amountMinor),
+    0n
+  );
+
   return {
     reference,
     creditCount: credits.length,
-    creditedAmountMinor: credits.reduce((sum, credit) => sum + toMinorUnits(credit.amountMinor), 0),
-    currency: payment.currency,
+    creditedAmountMinor,
+    // Report the currency actually credited when a credit exists.
+    currency: credits[0]?.currency ?? payment.currency,
     status: payment.status,
-    pending: false,
+    pending: payment.status === "PROCESSING",
     ledgerEntries: credits.map((credit) => ({
       id: String(credit.id),
       type: String(credit.type),
-      amountMinor: toMinorUnits(credit.amountMinor),
+      amountMinor: asMinorUnits(credit.amountMinor),
       currency: credit.currency
     }))
   };
 }
 ```
 
-The reference wallet includes this same shape in its Prisma and in-memory
-stores. A missing record must cause an error or an explicit pending result; do
-not replace missing data with the expected amount or currency.
+Adapt the relation name to your schema, but preserve the broad query. If your
+ledger uses another correlation key, follow the prepared payment to all of its
+entries rather than trusting a client-supplied reference alone.
 
-For asynchronous applications, return `pending: true` while the relevant
-background work is still running. BachsProof polls for up to ten seconds by
-default. Increase `verificationTimeoutMs` only when your isolated application
-needs more time. A negative scenario is observed for a short bounded window;
-that finite window cannot prove that an incorrect credit will never appear
-later.
+## Asynchronous processing and timeouts
+
+BachsProof calls `verify()` repeatedly while relevant background work is still
+running. Return `pending: true` until the query is a complete observation; do
+not return a guessed zero balance.
+
+By default, verification has a 10-second deadline. Set a larger positive
+integer with `verificationTimeoutMs` in `bachsproof.config.mjs` when the
+isolated application legitimately needs more time:
+
+```js
+export default defineConfig({
+  // ...
+  verificationTimeoutMs: 30_000
+});
+```
+
+For an eligible payment, polling continues until a non-pending credit appears
+or the deadline is reached. If the last usable state is non-pending with zero
+credits, BachsProof evaluates it as a financial `FAIL`. If verification has no
+usable non-pending state—for example, it remains pending or the callback times
+out before returning evidence—the result is `UNVERIFIED`. A callback error also
+produces `UNVERIFIED`. The report uses `financial-verification-timeout` for the
+former and `financial-verification` for the latter.
+
+For a scenario that expects no credit, BachsProof observes the non-pending zero
+state for a short bounded window (250 ms by default). A non-pending unexpected
+credit ends that wait immediately and fails the financial invariants. The
+bounded window cannot prove that a bad asynchronous write will never appear
+later. Keep `pending: true` until all relevant work has actually finished;
+increasing `verificationTimeoutMs` gives pending work more time to finish but
+does not lengthen the 250 ms negative-observation window.
+
+If an unexpected delivery failure occurs, an empty state is meaningful only
+when the verifier also returns evidence that processing reached a terminal
+state. A credit, a ledger entry, or a `status` other than `UNKNOWN` or `PENDING`
+can provide that evidence. Otherwise the financial result is `UNVERIFIED`.

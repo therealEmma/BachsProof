@@ -1,27 +1,31 @@
 ---
 title: "Checkout completed without payment"
-description: "Check that a checkout without a collected payment creates no credit."
+description: "Verify that a completed checkout with no collected payment creates no credit."
 ---
 
-## What it tests
+## What BachsProof sends
 
-BachsProof sends a documented `checkout.completed` event for a free payment
-checkout: `payment_status` is `no_payment_required`, the amount is `0`, and no
-charge exists. The official [checkout.completed event](https://docs.bachs.io/guides/webhooks/events/checkout-completed)
-can describe a completed checkout even when no payment was collected.
+BachsProof sends a `checkout.completed` payment-mode event with:
 
-## Why it matters
+- `status: "completed"`
+- `payment_status: "no_payment_required"`
+- amount `0`
+- no charge
 
-A customer reaching a success page or completing checkout is not, by itself,
-proof that your application may grant money or access.
+A completed checkout or success page is not proof that money was collected.
 
-## What the application should do
+## HTTP expectations
 
-Keep the application payment unpaid and create no successful wallet credit. The
-handler may record the completed checkout for audit purposes, but it must not
-treat the checkout itself as money received.
+The delivery may return `2xx`, `400`, `409`, or `422`. An allowed `4xx` is an
+expected-rejection warning. Any other response is a delivery failure.
 
-## Pass and fail
+## Required financial state
 
-The test passes when no credit exists for the prepared reference. Any credit
-fails `INV-004`.
+The prepared reference must have zero credits. The application may record the
+checkout for audit purposes, but it must not treat it as payment.
+
+`verify()` must search broadly enough to expose any unexpected credit rather
+than filtering to a positive payment status. Zero credits after the bounded
+negative observation window is `PASS`; any credit is `FAIL`. A verification
+timeout, or an unexpected delivery failure followed only by an unchanged empty
+state, is `UNVERIFIED`.

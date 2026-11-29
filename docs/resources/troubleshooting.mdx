@@ -6,18 +6,48 @@ description: "Fix common setup and financial verification failures."
 ## The config is rejected
 
 Check that `webhookUrl` is a complete HTTP(S) URL, `secret` is non-empty,
-`amountMinor` is a safe integer, and both callbacks are functions.
+`amountMinor` is a non-negative safe integer, `currency` is an uppercase
+three-letter code, and both callbacks are functions. If present, `scenarios`
+must be a non-empty list of supported identifiers and `verificationTimeoutMs`
+must be a positive safe integer.
+
+Use the exact identifier with `--name`, for example:
+
+```bash
+pnpm exec bachsproof test --name "sequential-duplicate-webhook"
+```
+
+Scenario labels are case-sensitive; identifiers are the safest choice.
 
 ## Payment preparation failed
 
 Check that `createPayment()` inserted a fresh isolated record and returned its
 non-empty reference. BachsProof stops before sending a webhook when preparation
-fails.
+fails. Every selected scenario needs a new reference, while
+`concurrent-unique-payments` needs one new reference for each logical payment.
+Reusing a reference is rejected before delivery.
 
 ## Webhook delivery failed
 
 Start the isolated application and check the full `webhookUrl`. Inspect the
 application logs and confirm it accepts the generated signed Bachs envelope.
+The report prints the actual and expected status beneath every request.
+
+```text
+SERVER-SIDE FAILURE HTTP 503 collection.succeeded (evt_test_123)
+  Expected: HTTP 2xx
+  Webhook delivery sequential-1 expected HTTP 2xx but received HTTP 503
+  Response body: temporary failure
+```
+
+`401` and `403` are authentication or authorization failures, `429` is a
+rate-limit failure, `5xx` is a server-side failure, and a connection error or
+ten-second request timeout is a network failure. Redirects are not followed.
+
+A delivery failure does not by itself decide financial correctness. If
+`verify()` finds meaningful, correct committed evidence, the overall result can
+still be `PASS with delivery warnings`. If it finds no evidence that the
+scenario ran, the result is `UNVERIFIED`.
 
 ## Financial verification failed or timed out
 
@@ -25,7 +55,48 @@ Check that `verify(reference)` reads the requested record, returns the actual
 currency and amount, and uses `pending: true` only while work is still running.
 Do not return expected values when the record is missing.
 
+The callback query must include every related credit or ledger row, even when
+it is duplicated, has the wrong amount or currency, or is otherwise unexpected.
+Use the optional callback context's `eventIdentifiers` when your schema links
+financial rows by provider event identity. Do not query only the first or
+"valid" credit.
+
+For asynchronous processing, keep returning the real state with `pending: true`
+until the worker commits. BachsProof polls for ten seconds by default. Increase
+`verificationTimeoutMs` only when the application legitimately needs longer,
+and make the surrounding test runner's timeout longer than that value.
+
+```text
+Financial correctness: UNVERIFIED
+Overall: UNVERIFIED
+Observed: unavailable (financial verification did not complete)
+Failure type: Verification timeout
+```
+
+A non-pending eligible result with zero credits is different: it is financial
+`FAIL` with `INV-003`. A failed delivery followed only by zero credits, no
+ledger entries, and status `UNKNOWN` or `PENDING` is insufficient evidence and
+stays `UNVERIFIED`.
+
 ## A negative scenario created a credit
 
 Inspect the application eligibility check and the ledger rows. The report keeps
-the observed count, amount, currency, and invariant identifier.
+the observed count, amount, currency, and invariant identifier. Incomplete,
+expired, wrong-amount, wrong-currency, underpaid, and failed scenarios all
+expect zero credits. Any observed credit triggers `INV-004`; a wrong amount or
+currency can also trigger `INV-002`.
+
+## The summary count looks too high
+
+`Scenarios with delivery issues` counts scenarios, not delivery attempts or
+messages. A scenario contributes `1` when it contains any allowed rejection,
+delivery warning, or delivery failure, regardless of whether its overall result
+is `PASS`, `FAIL`, or `UNVERIFIED`. A financial failure whose deliveries all
+passed contributes `0`.
+
+## JSON and terminal output differ
+
+They describe the same `BachsProofCliRun[]` results. Terminal output formats
+and groups the evidence; `--json` prints the raw run array and does not include
+the calculated summary. Use `summarizeRuns(results)` in programmatic code when
+you need the same counters as the terminal final summary.

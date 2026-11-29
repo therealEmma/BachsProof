@@ -1,24 +1,30 @@
 ---
 title: "Incorrect payment currency"
-description: "Check that a wrong currency creates no credit."
+description: "Verify that a successful-looking event in another currency creates no credit."
 ---
 
-## What it tests
+## What BachsProof sends
 
 BachsProof prepares a payment in the configured currency, then sends a
-successful-looking event in another currency.
+`collection.succeeded` event with the same reference and amount but another
+currency. The fixture uses `EUR` when the configured currency is `USD`, and
+`USD` otherwise.
 
-## Why it matters
+The changed field tests application-side currency validation; it does not claim
+that Bachs emits an invalid successful event.
 
-An amount is not meaningful without its currency. Treating NGN 5,000 and USD
-5,000 as the same value can corrupt balances and customer entitlements.
+## HTTP expectations
 
-## What the application should do
+The delivery may return `2xx`, `400`, or `422`. `409` is not allowed for this
+scenario. An allowed `4xx` is an expected-rejection warning; any other response
+is a delivery failure.
 
-Compare the event currency with the stored payment currency. Reject or ignore
-the mismatch and create no successful credit.
+## Required financial state
 
-## Pass and fail
+Compare the event currency with the stored payment before writing the ledger.
+The prepared reference must have zero credits.
 
-The test passes when no mismatched credit is committed. A credit in the wrong
-currency fails `INV-002` or `INV-004`.
+`verify()` must retrieve credits in every currency for the reference. Filtering
+to the expected currency would hide the unexpected record. Zero credits after
+the bounded observation window is `PASS`; any credit is `FAIL`. A timeout or
+insufficient evidence is `UNVERIFIED`.

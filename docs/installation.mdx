@@ -9,12 +9,24 @@ Install the CLI as a development dependency:
 pnpm add -D @bachsproof/cli
 ```
 
+For a pnpm workspace, choose where the BachsProof config will live:
+
+```bash
+# Config at the workspace root
+pnpm add -Dw @bachsproof/cli
+
+# Config inside one application package
+pnpm --filter <your-app-package> add -D @bachsproof/cli
+```
+
+Run `pnpm install` first when you have just cloned an existing workspace.
+
 The CLI installs the core runner and Bachs adapter automatically. You do not
 need to install another BachsProof package or modify your application to use an
 SDK.
 
-Use Node.js 22 or later. Run the initializer from the root of the isolated
-application:
+Use Node.js 22 or later. Run the initializer from the directory that should
+contain the isolated application's configuration:
 
 ```bash
 pnpm exec bachsproof init

@@ -1,24 +1,26 @@
 ---
 title: "Failed payment"
-description: "Check that a failed collection creates no credit."
+description: "Verify that a failed collection creates no successful credit."
 ---
 
-## What it tests
+## What BachsProof sends
 
-BachsProof sends a failed collection event. The official [collection.failed
-event](https://docs.bachs.io/guides/webhooks/events/collection-failed) describes
-a payment attempt that did not succeed.
+BachsProof sends `collection.failed` with status `FAILED` for the prepared
+reference. A failed collection must not grant a paid entitlement or add money
+to the application ledger.
 
-## Why it matters
+## HTTP expectations
 
-A failed attempt must not grant the customer a paid entitlement or add money to
-the application ledger.
+The delivery may return `2xx`, `400`, `409`, or `422`. An allowed `4xx` is an
+expected-rejection warning. Any other response is a delivery failure.
 
-## What the application should do
+## Required financial state
 
-Record the failure and keep the payment unpaid. If the customer tries again,
-that later eligible payment should have its own carefully checked outcome.
+The prepared reference must have zero successful credits. The application may
+record the failed attempt; a later payment attempt should be evaluated from its
+own eligible event.
 
-## Pass and fail
-
-The test passes when no successful credit is saved. Any credit fails `INV-004`.
+`verify()` must include unexpected credits even if the payment row says
+`FAILED`. Zero credits after the bounded negative observation window is `PASS`;
+any credit is `FAIL`. A verification timeout, or an unexpected delivery failure
+with no meaningful persisted evidence, is `UNVERIFIED`.

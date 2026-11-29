@@ -1,94 +1,98 @@
 ---
 title: "Payment scenarios"
-description: "Five default and six optional local scenarios for financial correctness."
+description: "Eleven financial correctness scenarios and their exact delivery expectations."
 ---
 
-Every run creates fresh application payment records, sends signed simulated
-events, and verifies the saved financial state.
+BachsProof tests the financial effect of your webhook handler. For each scenario,
+it creates fresh application payment records with `createPayment()`, sends signed
+synthetic Bachs events, and uses `verify()` to read the committed payment and
+ledger state.
 
-These scenarios are about your application, not about learning the Bachs
-checkout API. The official [Bachs payment events](https://docs.bachs.io/guides/webhooks/events/collection-succeeded)
-define what the provider event means; BachsProof checks whether your handler
-made the correct ledger decision.
+The events are local fixtures. They do not call Bachs or create provider-side
+payments.
 
-### Default scenarios
+## How a scenario is assessed
 
-These five scenarios run when `scenarios` is omitted. They cover the most common
-fixed-amount, fixed-currency payment integration risks.
+The financial result is authoritative:
 
-| Scenario | What it checks |
-| --- | --- |
-| `sequential-duplicate-webhook` | Repeated delivery does not create two credits |
-| `concurrent-duplicate-credit` | Overlapping requests do not credit one payment twice |
-| `concurrent-unique-payments` | Different payments remain independent |
-| `incorrect-payment-amount` | A wrong amount creates no credit |
-| `incorrect-payment-currency` | A wrong currency creates no credit |
+- **PASS** means the scenario was meaningfully exercised and every financial
+  invariant passed.
+- **FAIL** means independently read financial records contain a missing,
+  duplicate, wrong, or unexpected credit.
+- **UNVERIFIED** means BachsProof did not get enough evidence to decide. Common
+  causes are a verification error or timeout, or a failed delivery followed by
+  an unchanged `UNKNOWN` or `PENDING` state with no ledger evidence.
 
-### Optional scenarios
+`overallOutcome` follows that financial result. Delivery health is reported
+separately as `deliveryAssessment`:
 
-Select these with `scenarios` in the config or run any one directly with
-`--name`. They depend on the corresponding Bachs event or payment method being
-part of your integration.
+- `PASS`: every delivery returned an expected `2xx`.
+- `WARN`: at least one delivery returned an explicitly allowed `400`, `409`, or
+  `422` rejection, and there were no delivery failures.
+- `FAIL`: at least one delivery had an unexpected HTTP response, network error,
+  or 10-second delivery timeout.
 
-| Scenario | What it checks |
-| --- | --- |
-| `cross-event-duplicate-payment` | Different events for one payment create one credit |
-| `out-of-order-events` | Older events cannot undo a newer financial outcome |
-| `incomplete-checkout` | A completed checkout with no payment creates no credit |
-| `expired-checkout` | An expired checkout creates no credit |
-| `underpaid-payment` | An underpaid collection creates no credit |
-| `failed-payment` | A failed collection creates no credit |
+A financially correct, meaningfully exercised scenario remains overall `PASS`
+when delivery warnings or failures exist. The report keeps those delivery
+issues visible. A failed delivery followed only by an empty, unchanged state is
+`UNVERIFIED`, not a financial pass.
 
-### Webhook events and delivery expectations
+## Exact delivery expectations
 
-The provider adapter declares expectations for each delivery, not one rule for
-the whole scenario. A normal payment event must receive a successful `2xx`
-acknowledgment. A duplicate, stale, ineligible, underpaid, or failed event may
-allow `400`, `409`, or `422` when that particular delivery declares those
-responses. Financial verification is still required in every case.
+Expectations apply to each delivery. An allowed `4xx` is classified as
+`expected-rejection`; it is not treated as a successful `2xx` acknowledgment.
+Redirects, unlisted `4xx` responses, and all `5xx` responses remain failures.
+`401` and `403` are `authentication-failure`, `429` is
+`rate-limit-failure`, `5xx` is `infrastructure-failure`, other unexpected HTTP
+statuses are `unexpected-http-response`, and connection or delivery-timeout
+errors are `network-failure`.
 
-Scenario assessment is financial-first. A scenario with a verified, meaningfully
-exercised financial assertion can be `PASS` with delivery warnings, including
-an allowed stale-event rejection or an unexpected response after the correct
-credit was committed. A verified invariant violation is `FAIL`. If a delivery
-fails and the verifier only sees an unchanged empty state, the result is
-`UNVERIFIED` because the scenario was not meaningfully exercised.
+| Scenario | Deliveries, in order | Allowed HTTP response for each delivery | Expected financial state |
+| --- | --- | --- | --- |
+| [`sequential-duplicate-webhook`](/scenarios/sequential-duplicate-webhook) | The same `collection.succeeded` twice | First: `2xx`; second: `2xx`, `400`, `409`, or `422` | One correct credit |
+| [`concurrent-duplicate-credit`](/scenarios/concurrent-duplicate-credit) | The same `collection.succeeded` concurrently | Each: `2xx`, `400`, `409`, or `422` | One correct credit |
+| [`concurrent-unique-payments`](/scenarios/concurrent-unique-payments) | One `collection.succeeded` for each unique reference, concurrently | Every delivery: `2xx` | One correct credit per reference |
+| [`cross-event-duplicate-payment`](/scenarios/cross-event-duplicate-payment) | `checkout.completed` and `collection.succeeded` for one payment, concurrently | Each: `2xx`, `400`, `409`, or `422` | One correct credit |
+| [`out-of-order-events`](/scenarios/out-of-order-events) | Newer `collection.succeeded`, then older `checkout.expired` | Newer success: `2xx`; older expiry: `2xx`, `400`, `409`, or `422` | One correct credit |
+| [`incomplete-checkout`](/scenarios/incomplete-checkout) | `checkout.completed` with no charge and no payment required | `2xx`, `400`, `409`, or `422` | No credit |
+| [`expired-checkout`](/scenarios/expired-checkout) | `checkout.expired` with no charge | `2xx`, `400`, `409`, or `422` | No credit |
+| [`incorrect-payment-amount`](/scenarios/incorrect-payment-amount) | `collection.succeeded` with the prepared reference but a changed amount | `2xx`, `400`, or `422` | No credit |
+| [`incorrect-payment-currency`](/scenarios/incorrect-payment-currency) | `collection.succeeded` with the prepared reference but a changed currency | `2xx`, `400`, or `422` | No credit |
+| [`underpaid-payment`](/scenarios/underpaid-payment) | `collection.underpaid` | `2xx`, `400`, `409`, or `422` | No credit |
+| [`failed-payment`](/scenarios/failed-payment) | `collection.failed` | `2xx`, `400`, `409`, or `422` | No credit |
 
-| Scenario | Synthetic event types | Delivery expectation |
-| --- | --- | --- |
-| `sequential-duplicate-webhook` | `collection.succeeded` twice | First delivery `2xx`; duplicate delivery `2xx`, `400`, `409`, or `422` |
-| `concurrent-duplicate-credit` | `collection.succeeded` twice | Each delivery may acknowledge or reject; financial state must contain one credit |
-| `concurrent-unique-payments` | `collection.succeeded` | Every delivery requires `2xx` |
-| `incorrect-payment-amount` | `collection.succeeded` with a changed amount | `2xx`, `400`, or `422`; expected financial state is zero credits |
-| `incorrect-payment-currency` | `collection.succeeded` with a changed currency | `2xx`, `400`, or `422`; expected financial state is zero credits |
-| `cross-event-duplicate-payment` | `checkout.completed`, `collection.succeeded` | Each delivery may acknowledge or reject; financial state must contain one credit |
-| `out-of-order-events` | Newer `collection.succeeded`, older `checkout.expired` | Newer event requires `2xx`; older event may acknowledge or reject |
-| `incomplete-checkout` | `checkout.completed` with no payment | Acknowledge or reject; financial state must contain zero credits |
-| `expired-checkout` | `checkout.expired` | Acknowledge or reject; financial state must contain zero credits |
-| `underpaid-payment` | `collection.underpaid` | Acknowledge or reject; financial state must contain zero credits |
-| `failed-payment` | `collection.failed` | Acknowledge or reject; financial state must contain zero credits |
+`409` is intentionally not allowed for the incorrect amount and currency
+fixtures. Those two fixtures model validation of a malformed financial claim;
+the other allow-lists model duplicate, stale, or non-fulfilling deliveries.
 
-The event names and their provider meanings come from the official [Bachs
-webhook contract](https://docs.bachs.io/guides/webhooks/overview), including
-[`checkout.expired`](https://docs.bachs.io/guides/webhooks/events/checkout-expired),
-[`collection.succeeded`](https://docs.bachs.io/guides/webhooks/events/collection-succeeded),
-[`collection.underpaid`](https://docs.bachs.io/guides/webhooks/events/collection-underpaid),
-and [`collection.failed`](https://docs.bachs.io/guides/webhooks/events/collection-failed).
-Only select an optional scenario when the corresponding event is part of your
-integration. If your application intentionally ignores an event such as
-`checkout.expired`, `collection.underpaid`, or `collection.failed`, an HTTP
-`400`, `409`, or `422` may be a legitimate application choice for that
-delivery. Other client errors, including `404` and `405`, remain unexpected.
-Do not change that behavior just to make BachsProof pass; select scenarios that
-match your integration and use the financial report to verify the records that
-matter.
+## Default and optional scenarios
 
-The concurrent scenario uses ordinary request concurrency. Operating-system,
-network, and database scheduling can differ between runs, so this test can
-expose a race without proving that every possible interleaving was exercised.
+When `scenarios` is omitted, the CLI runs these five scenarios:
 
-The amount and currency scenarios use valid-shaped synthetic events with an
-intentionally changed financial field. They test your application's validation;
-they are not claims that Bachs emits an invalid successful event. See the
-official [Bachs webhook events](https://docs.bachs.io/guides/webhooks/events/collection-succeeded)
-for provider event semantics.
+- `sequential-duplicate-webhook`
+- `concurrent-duplicate-credit`
+- `concurrent-unique-payments`
+- `incorrect-payment-amount`
+- `incorrect-payment-currency`
+
+Add any of the other six identifiers to `scenarios` when those event types are
+part of your integration. You can also run one scenario with `--name` and its
+exact identifier.
+
+## Verify every matching record
+
+The `verify()` callback must retrieve all credits and ledger entries related to
+the prepared reference. Do not fetch only the first row or filter to the
+expected amount, currency, or event ID. Doing that hides the duplicate,
+incorrect, or unexpected records that these scenarios are designed to find.
+
+If processing continues asynchronously, return `pending: true` until the query
+represents a completed observation. BachsProof polls until the verification
+deadline. See [Verifying financial records](/testing/verifying-financial-records)
+for the callback contract and timeout behavior.
+
+The concurrent scenarios use ordinary request concurrency. They can expose a
+race, but no single run can prove that every operating-system or database
+interleaving occurred. The amount and currency scenarios use valid-shaped
+events with one intentionally changed financial field; they test application
+validation and do not claim that Bachs emits invalid successful events.

@@ -15,12 +15,28 @@ BachsProof never invents a reference when preparation fails.
 ## Why do I need `verify()`?
 
 HTTP success does not prove that money was saved correctly. The callback reads
-the committed payment and ledger state.
+the committed payment and ledger state. It must return every related credit,
+including duplicate, wrong-amount, wrong-currency, and otherwise unexpected
+rows; filtering those out can hide a real failure.
 
 ## Can I test asynchronous processing?
 
 Yes. Return `pending: true` while processing is incomplete and increase
-`verificationTimeoutMs` only when necessary.
+`verificationTimeoutMs` only when necessary. BachsProof polls for ten seconds
+by default. If the deadline ends without completed evidence, the outcome is
+`UNVERIFIED` and the CLI exits `1`.
+
+## Can a delivery error still pass?
+
+Yes, when the verifier finds meaningful committed evidence and every financial
+invariant passes. The overall outcome is `PASS with delivery warnings`, the
+delivery assessment remains visible, and the CLI exits `0`. An empty unchanged
+state after a failed delivery is `UNVERIFIED`, not a pass.
+
+## What does the delivery-issues summary count?
+
+It counts affected scenarios once. Several warnings or failed deliveries in one
+scenario still count as one delivery issue.
 
 ## Does concurrent delivery prove race safety?
 

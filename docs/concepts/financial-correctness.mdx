@@ -15,13 +15,13 @@ successful credit.
 
 ```text
 prepare a real test payment
-        ↓
+        |
 send a signed simulated event
-        ↓
+        |
 let the application process it
-        ↓
+        |
 read committed payment and ledger records
-        ↓
+        |
 check five financial invariants
 ```
 
@@ -36,6 +36,13 @@ Your route can return `200` while the database contains two credits, no credit,
 the wrong currency, or a credit for a failed payment. BachsProof therefore
 requires both callbacks and does not mark a scenario as passed until financial
 verification completes.
+
+The financial outcome is `PASS` when the observed state is meaningful and all
+invariants pass, `FAIL` when the observed state violates an invariant, and
+`UNVERIFIED` when verification times out, fails, or lacks evidence. Delivery is
+assessed separately. This is why a correct committed credit can produce
+`PASS with delivery warnings` after an unexpected HTTP response, while an empty
+unchanged database after a failed delivery remains `UNVERIFIED`.
 
 Read the [five financial invariants](/financial-invariants/index) and the
 [scenario matrix](/scenarios/index) to see the exact evidence checked.

@@ -5,8 +5,10 @@ description: "A concise record of the BachsProof v2 transition and v2.1 refineme
 
 ## v2.1.0
 
-The v2.1 release keeps the v2 architecture and makes the default test run more
-focused and the Bachs-shaped fixtures more accurate.
+The v2.1 release keeps the v2 configuration model, narrows the default suite,
+and makes assessment financial-first. The core, Bachs adapter, and CLI package
+manifests are `2.1.0`; generated reports keep `reportVersion: "2.0"` for schema
+compatibility.
 
 ### Scenario changes
 
@@ -27,11 +29,16 @@ focused and the Bachs-shaped fixtures more accurate.
 - Human-readable reports now show delivery results, financial verification,
   exact expected and observed counts and amounts, discrepancies, invariant
   identifiers, explanations, and duration.
-- Delivery expectations are evaluated per webhook delivery. Valid payment
-  deliveries require `2xx`; duplicate, stale, ineligible, underpaid, and failed
-  deliveries may declare limited `400`, `409`, or `422` rejections. HTTP 3xx,
-  authentication failures, rate limiting, network failures, and 5xx responses
-  remain delivery failures.
+- Delivery expectations are evaluated per webhook delivery. The
+  [scenario matrix](/scenarios/index#exact-delivery-expectations) lists all eleven
+  plans. Valid payment deliveries require `2xx`; selected duplicate, stale,
+  ineligible, underpaid, and failed deliveries also allow `400`, `409`, or
+  `422`. The wrong-amount and wrong-currency scenarios allow `2xx`, `400`, or
+  `422`, but not `409`.
+- Delivery outcomes are classified independently as passed, expected rejection,
+  authentication failure (`401`/`403`), rate-limit failure (`429`), server-side
+  failure (`5xx`), network failure, or unexpected HTTP response. These roll up
+  to delivery assessment `PASS`, `WARN`, or `FAIL`.
 - Redirects are not followed during tests, so the original HTTP status and
   response body remain available. Financial-first outcomes are reported as
   `PASS`, `FAIL`, or `UNVERIFIED`; verified financial correctness can pass with
@@ -40,16 +47,27 @@ focused and the Bachs-shaped fixtures more accurate.
   financial assertion was meaningfully exercised, and separate delivery
   warnings and failures. A failed delivery with only an unchanged empty state
   is `UNVERIFIED`, not financial proof.
+- The overall outcome follows financial correctness. Delivery problems do not
+  override a meaningfully exercised financial `PASS`; the terminal labels that
+  combination `PASS with delivery warnings` and keeps the delivery assessment
+  visible.
+- The CLI exit code is now explicit: overall `PASS` returns `0`; `FAIL` and
+  `UNVERIFIED` return `1`.
+- `Scenarios with delivery issues` now counts each affected scenario once,
+  across PASS, FAIL, and UNVERIFIED outcomes. It no longer double-counts
+  multiple deliveries, warnings, or failure messages in one scenario.
 - Ineligible outcomes are reported as zero expected credits totaling zero in the
   configured currency. Missing evidence is never displayed as zero.
+- `bachsproof test --json` and `runConfig()` expose the same
+  `BachsProofCliRun[]` shape. `result.passed` is true exactly for overall PASS,
+  while `summarizeRuns()` supplies the counters used by terminal output.
+- Callback polling remains asynchronous. The default financial deadline is ten
+  seconds; `pending: true` continues polling. Verifiers should retrieve all
+  related financial rows—including duplicate, wrong-amount, wrong-currency,
+  and unexpected credits—and can use the optional event identifiers supplied
+  in the verification context.
 - JSON result objects, secret redaction, callbacks, signing, and the five
-  invariant identifiers remain compatible with v2.0.0. The existing `passed`
-  boolean and CLI exit code now follow the financial-first outcome: delivery
-  problems alone do not make a verified financial PASS unsuccessful, while
-  financial `FAIL` and `UNVERIFIED` remain non-zero.
-- The publishable packages affected by this release are `@bachsproof/core`,
-  `@bachsproof/bachs`, and `@bachsproof/cli`; they are marked `2.1.0` locally
-  but have not been published.
+  invariant identifiers remain compatible with v2.0.0.
 
 ## v2.0.0
 

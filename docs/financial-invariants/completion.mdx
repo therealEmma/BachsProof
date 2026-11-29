@@ -12,7 +12,10 @@ records contain fewer credits than required.
 
 An HTTP success response is not financial completion. BachsProof polls when
 your application reports pending work, then checks whether the required credit
-was actually committed. A timeout is a failed, unverified result.
+was actually committed. A completed observation with no required credit is a
+financial `FAIL` with `INV-003`. A callback that stays pending, throws, times
+out, or supplies insufficient evidence is `UNVERIFIED` instead; both outcomes
+produce CLI exit code `1`.
 
 Investigate the worker, transaction commit, payment lookup, and the query used
 by `verify()` when this rule fails.

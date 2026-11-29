@@ -4,13 +4,59 @@ description: "Read plain-language financial correctness results."
 ---
 
 A scenario passes when its financial assertion was meaningfully exercised and
-the application finished in the expected financial state. Webhook delivery is
-reported separately so a delivery problem cannot hide a verified financial
-result.
+the application finished in the expected financial state. Delivery is measured
+independently, so transport problems stay visible without replacing financial
+evidence.
 
-The following examples use representative fixture data.
+## Financial-first outcomes
 
-Successful individual scenario:
+| Financial and overall outcome | Meaning | CLI exit code |
+| --- | --- | --- |
+| `PASS` | Verification completed, the assertion was meaningfully exercised, and every financial invariant passed. | `0` |
+| `FAIL` | Verification completed and one or more financial invariants failed. | `1` |
+| `UNVERIFIED` | The callback failed or timed out, or the observed state did not prove that the scenario was exercised. | `1` |
+
+The overall outcome follows the financial outcome. Delivery does not change a
+financial `PASS` into a failure. When delivery is not clean, the terminal shows
+`Overall: PASS with delivery warnings`.
+
+For example, a route may commit one correct credit and then return `503`.
+BachsProof records a delivery failure but can still report financial and overall
+`PASS`. If the request fails and `verify()` finds only an unchanged empty
+database with no terminal payment state or ledger evidence, the result is
+`UNVERIFIED`, not a zero-credit pass.
+
+## Delivery assessment
+
+Every delivery uses the HTTP expectation declared for that exact position in
+the provider scenario. See [Payment scenarios](/scenarios/index) for all eleven
+delivery plans.
+
+| Assessment | Meaning |
+| --- | --- |
+| `PASS` | Every delivery returned an allowed successful response. |
+| `WARN` | At least one delivery returned an explicitly allowed `4xx` rejection, and none had a harder delivery failure. |
+| `FAIL` | At least one delivery had an unexpected response, authentication or rate-limit failure, network failure, or server-side failure. |
+
+| Recorded delivery outcome | HTTP or transport result |
+| --- | --- |
+| `passed` | A response matched the delivery expectation, normally `2xx`. |
+| `expected-rejection` | An explicitly allowed `400`, `409`, or `422`; shown as `ALLOWED REJECTION`. |
+| `authentication-failure` | `401` or `403`. |
+| `rate-limit-failure` | `429`. |
+| `infrastructure-failure` | A `5xx` response. |
+| `network-failure` | Connection failure or the ten-second delivery request timeout. |
+| `unexpected-http-response` | A redirect, an unlisted `4xx`, or any other response outside that delivery's expectation. |
+
+BachsProof does not follow redirects, so the original `3xx` and its response
+body remain visible. An allowed rejection means only that its status was
+permitted for that delivery; `verify()` must still establish the saved financial
+state.
+
+## Current terminal output
+
+This complete single-scenario example shows a financial pass with an allowed
+duplicate rejection. Identifiers and timings are representative:
 
 ```text
 BachsProof v2.1.0
@@ -19,138 +65,108 @@ PASS  Sequential duplicate webhook
   Scenario: sequential-duplicate-webhook
   Payment reference: test-payment-123
   Webhook deliveries:
-    PASS HTTP 200 collection.succeeded
-    ALLOWED REJECTION HTTP 409 collection.succeeded
+    PASS HTTP 200 collection.succeeded (evt_test_123)
+      Expected: HTTP 2xx
+    ALLOWED REJECTION HTTP 409 collection.succeeded (evt_test_123)
+      Expected: HTTP 2xx, 400, 409, 422
+      Response body: {"error":"duplicate"}
   Delivery assessment: WARN
   Financial correctness: PASS
   Overall: PASS with delivery warnings
   Expected: 1 credit(s), totalling NGN 5,000.00 (500000 minor units) (eligible)
   Observed: 1 credit(s), totalling NGN 5,000.00 (500000 minor units); currency NGN; status PAID
+  Delivery warnings:
+    - Webhook delivery sequential-2 returned an allowed rejection HTTP 409
   Duration: 38ms
 
 Final summary
-  1 scenario(s): 1 passed, 0 failed
+  1 scenario(s): 1 passed, 0 failed, 0 unverified
   Financial correctness: 1 PASS, 0 FAIL, 0 UNVERIFIED
+  Scenarios with delivery issues: 1
+  Financial invariant violations: 0
+  Duration: 38ms
 ```
 
-Financial invariant violation:
+A financial failure is different: delivery can be healthy while the database is
+wrong. In this example two concurrent deliveries created two credits:
 
 ```text
-BachsProof v2.1.0
-
 FAIL  Concurrent duplicate credit
   Scenario: concurrent-duplicate-credit
+  Payment reference: test-payment-456
   Webhook deliveries:
-    PASS HTTP 200 collection.succeeded
-    PASS HTTP 200 collection.succeeded
+    PASS HTTP 200 collection.succeeded (evt_test_456)
+      Expected: HTTP 2xx, 400, 409, 422
+    PASS HTTP 200 collection.succeeded (evt_test_456)
+      Expected: HTTP 2xx, 400, 409, 422
+  Delivery assessment: PASS
   Financial correctness: FAIL
+  Overall: FAIL
+  Expected: 1 credit(s), totalling NGN 5,000.00 (500000 minor units) (eligible)
+  Observed: 2 credit(s), totalling NGN 10,000.00 (1000000 minor units); currency NGN; status PAID
   Financial discrepancies:
     - credit count: expected 1, observed 2
+    - credited amount: expected NGN 5,000.00 (500000 minor units), observed NGN 10,000.00 (1000000 minor units)
   Financial invariant violations:
-    - INV-001 Unique Credit: Payment test-payment-123 created 2 credits
+    - INV-001 Unique Credit: Payment test-payment-456 created 2 credits; one credit is allowed for an eligible payment
   Failure type: Financial invariant violation
 ```
 
-Full-suite execution:
+An asynchronous verifier that stays pending past `verificationTimeoutMs` is
+shown as `Financial correctness: UNVERIFIED`, `Overall: UNVERIFIED`, and
+`Failure type: Verification timeout`. Missing evidence is displayed as
+`Observed: unavailable (financial verification did not complete)`; it is never
+invented as zero credits.
 
-```text
-BachsProof v2.1.0
+## Summary counters
 
-Scenario summary
-  PASS  Sequential duplicate webhook  Delivery: PASS  Financial: PASS  38ms
-  FAIL  Concurrent duplicate credit  Delivery: PASS  Financial: FAIL  42ms
+The final summary separates `failed` from `unverified`. `Scenarios with delivery
+issues` counts each affected scenario once, across all overall outcomes. Two
+bad deliveries and three warning strings in one scenario still add only `1` to
+that counter. An allowed rejection counts as a delivery issue; a financial
+failure with only successful deliveries does not.
 
-Failure details
+## JSON and programmatic results
 
-FAIL  Concurrent duplicate credit
-  Scenario: concurrent-duplicate-credit
-  Payment reference: test-payment-123
-  Webhook deliveries:
-    PASS HTTP 200 collection.succeeded
-    PASS HTTP 200 collection.succeeded
-  Financial correctness: FAIL
-  Expected: 1 credit(s), totalling NGN 5,000.00 (500000 minor units) (eligible)
-  Observed: 2 credit(s), totalling NGN 10,000.00 (1000000 minor units); currency NGN; status PAID
-  Financial invariant violations:
-    - INV-001 Unique Credit: Payment test-payment-123 created 2 credits
+`bachsproof test --json` prints the same `BachsProofCliRun[]` array returned by
+`runConfig()`. It does not print a separate summary object. The following
+abridged example shows the shared nesting and outcome fields; delivery and
+financial evidence fields are omitted here:
 
-Final summary
-  2 scenario(s): 1 passed, 1 failed, 0 unverified
-  Financial correctness: 1 PASS, 1 FAIL, 0 UNVERIFIED
-  Scenarios with delivery issues: 1
-  Financial invariant violations: 1
-  Duration: 80ms
+```json
+[
+  {
+    "name": "Sequential duplicate webhook",
+    "scenario": "sequential-duplicate-webhook",
+    "result": {
+      "passed": true,
+      "report": {
+        "reportVersion": "2.0",
+        "financiallyVerified": true,
+        "financialOutcome": "PASS",
+        "financialAssertionExercised": true,
+        "overallOutcome": "PASS",
+        "deliveryAssessment": "WARN",
+        "deliveryWarnings": [
+          "Webhook delivery sequential-2 returned an allowed rejection HTTP 409"
+        ]
+      }
+    }
+  }
+]
 ```
 
-These identifiers and timings are not from a real payment. For an ineligible
-scenario, the expected line is
-`0 credit(s), totalling NGN 0.00`, not a successful-payment expectation.
+The real report also contains the provider, payment and event, expected and
+observed state, verification result, every delivery, errors, and timestamps.
+`result.passed` is `true` exactly when `overallOutcome` is `PASS`.
+`summarizeRuns(results)` calculates the same outcome and delivery-issue counts
+used by the human-readable final summary.
 
-## Financial-first outcomes
+The CLI redacts the configured test secret from terminal and JSON output.
+Invariant identifiers (`INV-001` through `INV-005`), response bodies, and
+financial evidence remain available for CI diagnostics.
 
-| Outcome | Meaning | Exit code |
-| --- | --- | --- |
-| `PASS` | Financial verification completed, the assertion was meaningfully exercised, and all invariants passed. Delivery issues may appear as warnings. | `0` |
-| `FAIL` | Financial verification completed and one or more financial invariants failed. | Non-zero |
-| `UNVERIFIED` | Verification timed out, failed, or did not provide enough evidence that the application processed the scenario. | Non-zero |
-
-For example, if a webhook returns `500` but the verifier finds one fresh,
-correct credit and the expected ledger evidence, the scenario is `PASS` with a
-delivery warning. If the webhook failed and the verifier only sees an
-unchanged empty state, BachsProof reports `UNVERIFIED`; it does not call that
-financially correct.
-
-## Delivery and financial outcomes
-
-Webhook delivery and financial correctness are separate checks. Each delivery
-has its own expected response; BachsProof does not apply one response rule to
-every delivery in a scenario.
-
-| Response | Meaning in BachsProof |
-| --- | --- |
-| `200`, `201`, `202`, or `204` | Successful delivery acknowledgment when the delivery expects `2xx` |
-| `400`, `409`, or `422` | Allowed rejection only when that individual delivery explicitly allows it |
-| `401` or `403` | Authentication or authorization failure |
-| `429` | Rate-limiting failure |
-| `5xx` | Server-side delivery failure |
-| `3xx`, other unexpected `4xx`, or an unrecognized response | Unexpected response |
-| Connection failure or request timeout | Network failure |
-
-BachsProof follows no redirect during a test, so the original `3xx` status and
-response body remain visible. It does not infer the business reason for a
-`400`, `409`, or `422`; an allowed rejection means only that the response was
-permitted for that specific delivery. The `verify()` callback must still read
-the application's committed records and establish the expected financial
-state.
-
-The report therefore has an independent financial outcome:
-
-- `PASS`: verification completed and all financial invariants passed.
-- `FAIL`: verification completed and the observed records violated an
-  invariant or expected financial state.
-- `UNVERIFIED`: verification did not produce sufficient evidence, commonly
-  because asynchronous processing did not finish before the observation
-  window or the callback timed out.
-
-An unexpected delivery response can appear beside financial `PASS` when the
-application already committed the correct state. The overall scenario remains
-`PASS` with a delivery warning. Authentication, authorization, network, and
-server-side failures remain visible in the delivery classification and JSON
-diagnostics. Missing evidence is never displayed as zero credits.
-
-The JSON report adds `overallOutcome`, `deliveryAssessment`,
-`financialAssertionExercised`, `deliveryWarnings`, and `deliveryFailures`.
-Older report fields remain available, including response status, response body,
-`financialOutcome`, invariant identifiers, and `errors`.
-
-The CLI captures actual response bodies and redacts the configured test secret
-when it prints them. JSON mode keeps the raw machine-readable delivery and
-financial evidence without decorative terminal output.
-
-JSON output keeps the invariant identifiers (`INV-001` through `INV-005`) and
-the delivery and observed financial evidence for CI diagnostics.
-
-The result describes your application's financial outcome. It is not a report
-that the Bachs API accepted a checkout; use the official [Bachs event and
-delivery tools](https://docs.bachs.io/developer-portal/events) for provider-side
-delivery inspection.
+These results describe your application's records, not whether the Bachs API
+accepted a checkout. Use the official [Bachs event and delivery
+tools](https://docs.bachs.io/developer-portal/events) for provider-side delivery
+inspection.

@@ -1,26 +1,26 @@
 ---
 title: "Underpaid payment"
-description: "Check that an underpaid collection creates no credit."
+description: "Verify that a partial collection creates no successful credit."
 ---
 
-## What it tests
+## What BachsProof sends
 
-BachsProof sends the documented crypto partial-payment event with the amount
-paid and the amount still due. The official [collection.underpaid event](https://docs.bachs.io/guides/webhooks/events/collection-underpaid)
-is specific to a crypto payment; a short bank transfer does not produce this
-event.
+BachsProof sends `collection.underpaid` with `amount_paid`, `amount_expected`,
+and `amount_remaining` for the prepared reference. This is the Bachs crypto
+partial-payment event; it is not a model of a short bank transfer.
 
-## Why it matters
+## HTTP expectations
 
-Granting the full order value after receiving only part of the money creates a
-financial loss for the application.
+The delivery may return `2xx`, `400`, `409`, or `422`. An allowed `4xx` is an
+expected-rejection warning. Any other response is a delivery failure.
 
-## What the application should do
+## Required financial state
 
-Record the partial state if useful, but do not create the full successful
-credit. Your business may later handle a completed payment separately.
+The prepared reference must have zero successful credits. The application may
+record the partial payment, but it must not grant the full order value. A later
+eligible event can be handled separately.
 
-## Pass and fail
-
-The test passes when no incorrect successful credit exists. Any credit for the
-underpaid event fails `INV-004` or the amount rules.
+`verify()` must retrieve any unexpected credit even when the payment is marked
+underpaid. Zero credits after the bounded negative observation window is
+`PASS`; any credit is `FAIL`. A verification timeout, or an unexpected delivery
+failure with no meaningful persisted evidence, is `UNVERIFIED`.

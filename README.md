@@ -8,12 +8,28 @@ isolated application and reads the payment and ledger records your application
 actually saved. It does not call Bachs, move money, or certify production
 readiness.
 
+Financial correctness is the result that decides whether a scenario passes:
+
+- `PASS`: verification completed, the scenario was meaningfully exercised,
+  and every financial invariant passed.
+- `FAIL`: verification completed and the saved records violated a financial
+  invariant.
+- `UNVERIFIED`: verification timed out, failed, or did not provide enough
+  evidence that the scenario ran.
+
+Webhook delivery is assessed independently as `PASS`, `WARN`, or `FAIL`. A
+financial `PASS` can therefore be reported as `PASS with delivery warnings`.
+
 ## Install
 
 ```bash
 pnpm add -D @bachsproof/cli
 pnpm exec bachsproof init
 ```
+
+At a pnpm workspace root, install with `pnpm add -Dw @bachsproof/cli`. For one
+workspace package, use
+`pnpm --filter <your-app-package> add -D @bachsproof/cli`.
 
 The command creates one file: `bachsproof.config.mjs`.
 
@@ -32,22 +48,31 @@ import { defineConfig } from "@bachsproof/cli";
 
 export default defineConfig({
   webhookUrl: "http://localhost:3000/webhooks/bachs",
-  secret: process.env.BACHS_WEBHOOK_SECRET,
+  secret: process.env.BACHS_WEBHOOK_SECRET ?? "",
   amountMinor: 500000,
   currency: "NGN",
 
-  async createPayment({ amountMinor, currency }) {
-    const payment = await testApplication.createPayment({ amountMinor, currency });
+  async createPayment({ scenario, amountMinor, currency, paymentIndex, paymentCount }) {
+    const payment = await testApplication.createPayment({
+      scenario,
+      amountMinor,
+      currency,
+      paymentIndex,
+      paymentCount
+    });
     return payment.reference;
   },
 
-  async verify(reference) {
-    const state = await testApplication.readFinancialState(reference);
+  async verify(reference, context) {
+    const state = await testApplication.readFinancialState({
+      reference,
+      eventIds: context?.eventIdentifiers ?? []
+    });
     return {
       reference,
       creditCount: state.credits.length,
       creditedAmountMinor: state.credits.reduce((sum, credit) => sum + credit.amountMinor, 0),
-      currency: state.currency,
+      currency: state.credits[0]?.currency ?? state.currency,
       status: state.status,
       pending: state.pending,
       ledgerEntries: state.credits.map((credit) => ({
@@ -63,16 +88,24 @@ export default defineConfig({
 
 `createPayment()` creates a fresh payment record before a webhook is sent.
 `verify()` reads committed records after delivery. Return what the database
-contains, not the values you expect to see.
+contains, not the values you expect to see. Its query must return every credit
+connected to the payment or delivered event identities, including duplicate,
+wrong-amount, wrong-currency, and otherwise unexpected entries. Filtering those
+records out can create a false pass.
+
+`creditCount`, `creditedAmountMinor`, and `currency` must summarize the records
+actually found. BachsProof does not recalculate those top-level fields from
+`ledgerEntries`.
 
 Amounts are integer minor units. `500000` means `NGN 5,000.00` in this
 example. BigInt values are accepted when they fit JavaScript's safe integer
-range.
+range. If a worker is still processing the webhook, return `pending: true`;
+BachsProof polls until processing completes or the verification deadline ends.
 
 ## Run the tests
 
 ```bash
-pnpm exec bachsproof test --name "sequential duplicate webhook"
+pnpm exec bachsproof test --name "sequential-duplicate-webhook"
 pnpm exec bachsproof test
 pnpm exec bachsproof test --json
 ```
@@ -82,30 +115,50 @@ scenarios can be selected through the `scenarios` config property or `--name`.
 Each webhook delivery has its own expected response. A 400, 409, or 422 is
 only an allowed rejection when that individual delivery declares it; a valid
 payment delivery still requires a 2xx response. Financial correctness is the
-primary scenario result: a meaningfully verified financial PASS can pass with
-delivery warnings, while financial FAIL and UNVERIFIED results return a
-non-zero exit code. An HTTP response alone is never enough. An unchanged empty
-database after a failed delivery is UNVERIFIED, not a financial pass.
+primary scenario result: a meaningfully verified financial `PASS` exits `0`,
+even with delivery warnings. Financial `FAIL` and `UNVERIFIED` exit `1`. An HTTP
+response alone is never enough. An unchanged empty database after a failed
+delivery is `UNVERIFIED`, not a financial pass.
 
 The human-readable report shows `PASS`, `FAIL`, or `UNVERIFIED` financial
 outcomes separately from delivery warnings and failures. Use `--json` when a
 machine-readable report is needed.
 
-A failed result explains the expected and observed financial state, for example:
+A financially correct duplicate scenario can still show an allowed delivery
+warning:
 
 ```text
 BachsProof v2.1.0
 
-FAIL  Concurrent duplicate credit
+PASS  Sequential duplicate webhook
+  Scenario: sequential-duplicate-webhook
+  Payment reference: test-payment-123
   Webhook deliveries:
-    PASS HTTP 200 collection.succeeded
-    PASS HTTP 200 collection.succeeded
-  Financial correctness: FAIL
+    PASS HTTP 200 collection.succeeded (evt_test_123)
+      Expected: HTTP 2xx
+    ALLOWED REJECTION HTTP 409 collection.succeeded (evt_test_123)
+      Expected: HTTP 2xx, 400, 409, 422
+      Response body: {"error":"duplicate"}
+  Delivery assessment: WARN
+  Financial correctness: PASS
+  Overall: PASS with delivery warnings
   Expected: 1 credit(s), totalling NGN 5,000.00 (500000 minor units) (eligible)
-  Observed: 2 credit(s), totalling NGN 10,000.00 (1000000 minor units)
-  Financial invariant violations:
-    - INV-001 Unique Credit: Payment test-payment-123 created 2 credits
+  Observed: 1 credit(s), totalling NGN 5,000.00 (500000 minor units); currency NGN; status PAID
+  Delivery warnings:
+    - Webhook delivery sequential-2 returned an allowed rejection HTTP 409
+  Duration: 38ms
+
+Final summary
+  1 scenario(s): 1 passed, 0 failed, 0 unverified
+  Financial correctness: 1 PASS, 0 FAIL, 0 UNVERIFIED
+  Scenarios with delivery issues: 1
+  Financial invariant violations: 0
+  Duration: 38ms
 ```
+
+The delivery-issue counter counts affected scenarios, not individual deliveries
+or warning messages. JSON mode prints the same `BachsProofCliRun[]` objects
+returned by `runConfig()`, including `result.passed` and the complete report.
 
 ## Safety
 

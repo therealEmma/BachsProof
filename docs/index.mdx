@@ -26,8 +26,19 @@ money, delete data, or certify production readiness.
 3. Implement `createPayment()` and `verify()`.
 4. Run one scenario or the five-scenario default suite.
 
-The CLI configures Bachs event generation and signing automatically. Every
-passing test includes completed financial verification.
+The CLI configures Bachs event generation and signing automatically. There are
+eleven supported scenarios: five run by default and six are selectable. Every
+scenario independently reports:
+
+- financial correctness as `PASS`, `FAIL`, or `UNVERIFIED`;
+- delivery health as `PASS`, `WARN`, or `FAIL`; and
+- one overall financial-first outcome.
+
+A scenario can be `PASS with delivery warnings` when the application saved the
+correct financial state and the assertion was meaningfully exercised. A
+timeout, callback failure, or insufficient evidence is `UNVERIFIED`, never an
+assumed zero-credit pass. For queued processing, `verify()` can return
+`pending: true` while BachsProof polls the database.
 
 <CardGroup cols={2}>
   <Card title="Start here" icon="rocket" href="/installation">
@@ -38,5 +49,8 @@ passing test includes completed financial verification.
   </Card>
   <Card title="Learn the application side" icon="landmark" href="/concepts/financial-correctness">
     Understand ledgers, idempotency, transactions, and concurrency.
+  </Card>
+  <Card title="Understand results" icon="chart-no-axes-combined" href="/testing/understanding-results">
+    Read financial outcomes, delivery assessments, exit codes, and JSON fields.
   </Card>
 </CardGroup>

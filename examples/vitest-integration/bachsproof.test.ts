@@ -28,5 +28,6 @@ describe("Vitest integration example", () => {
     );
     const [run] = await runConfig(config, { testName: "Concurrent duplicate credit" });
     expect(run?.result.passed).toBe(true);
-  });
+    expect(run?.result.report.financialOutcome).toBe("PASS");
+  }, 20_000);
 });

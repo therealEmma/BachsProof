@@ -1,32 +1,57 @@
 ---
 title: "Preparing payments"
-description: "Create the isolated payment record that each simulated event references."
+description: "Create a fresh isolated application payment before each scenario."
 ---
 
-Before BachsProof sends a webhook, your application needs a payment record.
-`createPayment()` creates that record and returns its unique reference.
+Before sending a webhook, BachsProof calls `createPayment()` to create the
+application record that the synthetic event will reference.
 
-This is application preparation, not Bachs checkout creation. If you need to
-build the provider-side checkout first, follow the official [Bachs checkout
-guide](https://docs.bachs.io/guides/checkout/checkout-sessions). BachsProof
-needs a real isolated application record so the simulated event can exercise
-your own lookup and financial logic.
+This callback creates your local order or payment record. It does not create a
+Bachs checkout or provider-side payment.
+
+```ts
+type CreatePayment = (context: {
+  scenario: ScenarioName;
+  amountMinor: number;
+  currency: string;
+  paymentIndex: number;
+  paymentCount: number;
+}) => string | Promise<string>;
+```
+
+- `amountMinor` is a non-negative safe integer in minor units.
+- `currency` is a three-letter uppercase ISO currency code.
+- `paymentIndex` is zero-based.
+- `paymentCount` is the number of logical payments in this scenario.
 
 ```js
-async createPayment({ scenario, amountMinor, currency, paymentIndex, paymentCount }) {
+async createPayment({ scenario, amountMinor, currency, paymentIndex }) {
   const payment = await testDb.payment.create({
-    data: { scenario, amountMinor, currency, status: "PENDING" }
+    data: {
+      reference: crypto.randomUUID(),
+      scenario,
+      amountMinor,
+      currency,
+      testSequence: paymentIndex,
+      status: "PENDING"
+    }
   });
-  if (!payment.reference) throw new Error("test payment was created without a reference");
+
   return payment.reference;
 }
 ```
 
-BachsProof calls the callback once for most scenarios. The concurrent unique
-payments scenario calls it once per payment with distinct `paymentIndex` values.
-Every selected scenario gets fresh records. If the callback throws, returns an
-empty value, or returns a reference already used by another selected scenario,
-the run fails before a webhook is sent.
+Most scenarios call the callback once. A normal
+`concurrent-unique-payments` CLI run calls it twice, with `paymentIndex` values
+`0` and `1`, because each event needs its own reference.
 
-Do not generate a fallback reference. Do not reuse a production record. The
-callback can use Prisma, SQL, an HTTP test helper, or any other database layer.
+Return a non-empty string that identifies the record your webhook handler will
+read. References must be unique for every payment and across all scenarios in
+the selected CLI run. That scenario stops before delivery if the callback
+throws, returns an empty value, or reuses a reference.
+
+Use the same isolated database that the application under test reads. Do not
+generate a fallback reference, reuse a production payment, or return an ID for
+a record that has not been committed yet. Prisma, SQL, an internal test helper,
+or another data layer is fine as long as it creates the real application state
+the webhook handler needs.

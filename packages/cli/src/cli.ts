@@ -52,7 +52,7 @@ Open bachsproof.config.mjs and implement two callbacks:
 2. verify() reads the committed payment and ledger records.
 
 Then run:
-  pnpm exec bachsproof test --name "sequential duplicate webhook"
+  pnpm exec bachsproof test --name "sequential-duplicate-webhook"
   pnpm exec bachsproof test
 
 Use a test-only application, database, queue, and webhook secret.

@@ -1,33 +1,32 @@
 ---
 title: "Out-of-order events"
-description: "Check that an older event cannot undo a newer outcome."
+description: "Verify that an older expiry cannot undo a newer successful payment."
 ---
 
-## What it tests
+## What BachsProof sends
 
-BachsProof sends a newer successful event and then an older non-fulfilling
-event. Bachs notes in its [webhook guide](https://docs.bachs.io/guides/webhooks/overview)
-that webhook events are not guaranteed to arrive in the order they happened.
+BachsProof first sends a newer `collection.succeeded` event. It then sends an
+older `checkout.expired` event for the same prepared reference.
 
-## Why it matters
+Webhook events can arrive out of order. An older status must not remove a valid
+credit or move the payment back into a state that can be credited again.
 
-An older status must not undo a completed payment, remove a valid credit, or
-move a payment back to a state that can be processed incorrectly.
+## HTTP expectations
 
-## What the application should do
+- Newer `collection.succeeded`: `2xx`
+- Older `checkout.expired`: `2xx`, `400`, `409`, or `422`
 
-Compare the event's business timestamp or state version with the stored state.
-Keep the newer completed result and handle the older event without reversing a
-valid financial entry.
+An allowed rejection of the stale expiry is a delivery warning, so the scenario
+can be overall `PASS` with `deliveryAssessment: "WARN"`. Any other response is
+a delivery failure.
 
-The newer `collection.succeeded` delivery must receive a successful `2xx`
-acknowledgment. The older `checkout.expired` delivery may be acknowledged or
-intentionally rejected with an allowed `400`, `409`, or `422`. BachsProof treats
-these as separate delivery expectations and still verifies the final payment
-and ledger records.
+## Required financial state
 
-## Pass and fail
+Keep the newer successful result and exactly one credit for the configured
+amount and currency. Compare business timestamps or state versions before an
+older event changes stored state.
 
-The test passes when the final records contain one correct credit and a
-completed payment. A reversed status, missing credit, duplicate credit, or
-incorrect total fails the financial checks.
+BachsProof's financial assertion checks the credit; `status` remains visible in
+the observed report but is not a separate invariant. A missing, duplicate, or
+incorrect credit is `FAIL`. Insufficient evidence after delivery failure is
+`UNVERIFIED`.

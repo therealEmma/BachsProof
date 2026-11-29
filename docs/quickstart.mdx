@@ -16,6 +16,11 @@ pnpm add -D @bachsproof/cli
 pnpm exec bachsproof init
 ```
 
+At a pnpm workspace root, use `pnpm add -Dw @bachsproof/cli`. To install in
+one workspace package, use
+`pnpm --filter <your-app-package> add -D @bachsproof/cli`, then run the CLI from
+that package.
+
 Open `bachsproof.config.mjs`. Set the four values and replace the two generated
 errors with your application code. `createPayment()` must insert a fresh test
 payment and return its reference. `verify()` must read the saved payment and
@@ -32,34 +37,30 @@ database, payment, webhook, and ledger architecture.
 Copy this prompt into your preferred agent:
 
 ```text
-Help me integrate BachsProof into my application using the project documentation:
+Integrate BachsProof into my application using the documentation:
 
-https://bachs-proof.mintlify.site/
+https://bachs-proof.mintlify.app/llms-full.txt
 
-Read the documentation before implementing the `createPayment()` and `verify()` functions in `bachsproof.config.mjs`.
+Inspect my database schema, webhook handlers, payment logic and financial records, including ledger entries where applicable.
 
-Review my database schema, payment logic, webhook handler and ledger implementation.
+Implement BachsProof's `createPayment()` and `verify()` callbacks following the provided boilerplate code and using actual database records. Account for duplicate credits, incorrect amounts, unexpected currencies and asynchronous processing.
 
-The `createPayment()` function should prepare a fresh pending test payment and return its unique reference.
+Use an isolated test environment and preserve existing application validation.
 
-The `verify()` function should retrieve actual financial records from the database, including all credits associated with the payment, even duplicate or unexpected credits.
-
-Do not rely solely on payment status, a single transaction reference or hardcoded expected results.
-
-Follow the documentation, use an isolated test database and keep the implementation simple.
+Do not start the application or execute the tests. Provide the necessary commands for me to run manually.
 ```
 
-Review the generated implementation yourself. Make sure the isolated
-application is running, then run:
+Review the generated implementation yourself. When you are ready, start the
+isolated application and run the command the agent provided, for example:
 
 ```bash
-npx bachsproof test
+pnpm exec bachsproof test
 ```
 
 ## 3. Run one scenario
 
 ```bash
-pnpm exec bachsproof test --name "sequential duplicate webhook"
+pnpm exec bachsproof test --name "sequential-duplicate-webhook"
 ```
 
 This creates one payment, sends the same signed webhook twice, reads the saved
@@ -75,4 +76,6 @@ Use `--json` in CI or when saving a report for debugging.
 
 The default suite contains five common application-side checks. To add the six
 optional provider-dependent scenarios, set `scenarios` in the config, or run an
-individual scenario by identifier with `--name`.
+individual scenario by identifier with `--name`. A run exits `0` only when
+every selected scenario has an overall financial `PASS`; `FAIL` and
+`UNVERIFIED` exit `1`.

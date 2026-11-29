@@ -1,30 +1,210 @@
 ---
 title: "CLI"
-description: "Run the default and optional scenarios from the command line."
+description: "Run BachsProof and interpret financial and delivery results."
 ---
+
+Run BachsProof from the application workspace with `pnpm`:
 
 ```bash
 pnpm exec bachsproof init
-pnpm exec bachsproof test --name "sequential duplicate webhook"
+pnpm exec bachsproof test --name sequential-duplicate-webhook
 pnpm exec bachsproof test
 pnpm exec bachsproof test --json
 ```
 
-`--name` accepts a plain-language scenario name or its identifier. Unknown
-names fail clearly. The default command runs five standard scenarios. Use the
-config `scenarios` property to select additional scenarios, or use `--name` to
-run any supported scenario directly.
+`init` creates `bachsproof.config.mjs`. Implement its `createPayment()` and
+`verify()` callbacks before testing. Use `--config <path>` when the config is
+elsewhere and `init --force` only when you intend to replace an existing file.
 
-## Automated runs
+## Choosing scenarios
 
-Use the JSON form in an automated job. The command returns a non-zero exit code
-for financial `FAIL` and `UNVERIFIED` results. A financially correct scenario
-can still return zero when delivery warnings are present:
+Without `--name`, the CLI runs these five standard scenarios:
+
+```text
+sequential-duplicate-webhook
+concurrent-duplicate-credit
+concurrent-unique-payments
+incorrect-payment-amount
+incorrect-payment-currency
+```
+
+Set `scenarios` in the config to change that suite. `--name` overrides the
+configured suite for one run and accepts either an exact identifier or an exact
+display label, such as `Concurrent duplicate credit`. Identifiers are easier to
+copy into scripts. See [Configuration](/reference/configuration) for all eleven
+identifiers and their per-delivery HTTP expectations.
+
+## Reading the result
+
+BachsProof decides the overall result from persisted financial evidence, not
+from HTTP delivery alone:
+
+| Financial result | Meaning | Overall result |
+| --- | --- | --- |
+| `PASS` | The scenario was meaningfully exercised and all financial invariants passed | `PASS` |
+| `FAIL` | Completed financial evidence violates one or more invariants | `FAIL` |
+| `UNVERIFIED` | Payment preparation or financial observation did not produce enough reliable evidence | `UNVERIFIED` |
+
+Delivery is assessed separately:
+
+- `PASS`: every delivery returned an allowed `2xx`.
+- `WARN`: at least one delivery returned an allowed application rejection and
+  none had a delivery failure.
+- `FAIL`: a response was outside that delivery's allow-list, authentication or
+  rate limiting failed, the server returned `5xx`, or the request failed.
+
+When financial correctness is `PASS`, the overall result stays `PASS` even if
+delivery is `WARN` or `FAIL`. Human-readable output calls this `PASS with
+delivery warnings`. This is only possible when `verify()` returns independent
+database evidence that the scenario was meaningfully exercised. A failed
+delivery followed by an empty `UNKNOWN` state is `UNVERIFIED`, not `PASS`.
+
+A passing focused run looks like this (references, event IDs, and durations
+vary):
+
+```text
+BachsProof v2.1.0
+
+PASS  Sequential duplicate webhook
+  Scenario: sequential-duplicate-webhook
+  Payment reference: PAY-TEST-001
+  Webhook deliveries:
+    PASS HTTP 202 collection.succeeded (evt_example_1)
+      Expected: HTTP 2xx
+    PASS HTTP 202 collection.succeeded (evt_example_1)
+      Expected: HTTP 2xx, 400, 409, 422
+  Delivery assessment: PASS
+  Financial correctness: PASS
+  Overall: PASS
+  Expected: 1 credit(s), totalling NGN 5,000.00 (500000 minor units) (eligible)
+  Observed: 1 credit(s), totalling NGN 5,000.00 (500000 minor units); currency NGN; status PAID
+  Duration: 42ms
+
+Final summary
+  1 scenario(s): 1 passed, 0 failed, 0 unverified
+  Financial correctness: 1 PASS, 0 FAIL, 0 UNVERIFIED
+  Scenarios with delivery issues: 0
+  Financial invariant violations: 0
+  Duration: 42ms
+```
+
+`Scenarios with delivery issues` counts scenarios, not deliveries or warning
+messages. A scenario with several rejected or failed deliveries increases the
+counter by one. Financial `PASS`, `FAIL`, and `UNVERIFIED` scenarios are all
+included when they have a delivery issue.
+
+## Exit codes
+
+| Result | Exit code |
+| --- | --- |
+| Every selected scenario is overall `PASS`, including `PASS with delivery warnings` | `0` |
+| At least one selected scenario is overall `FAIL` | `1` |
+| At least one selected scenario is overall `UNVERIFIED` | `1` |
+| Invalid command, config, or other fatal CLI error | `1` |
+
+Use the exit code for CI. Do not parse the colored human-readable output.
+
+## JSON output
+
+`--json` writes the same `BachsProofCliRun[]` array returned by
+`runConfig(config)`. It does not add a separate summary wrapper. This abridged
+JSONC example shows the key fields; the comments mark provider payload details
+that were shortened for readability:
+
+```jsonc
+[
+  {
+    "name": "Sequential duplicate webhook",
+    "scenario": "sequential-duplicate-webhook",
+    "result": {
+      "passed": true,
+      "report": {
+        "reportVersion": "2.0",
+        "scenario": "sequential-duplicate-webhook",
+        "provider": "Bachs",
+        "paymentReference": "PAY-TEST-001",
+        "event": {
+          "reference": "PAY-TEST-001",
+          "amountMinor": 500000,
+          "currency": "NGN",
+          "status": "SUCCEEDED"
+          // The real object also contains the Bachs event envelope.
+        },
+        "expected": {
+          "reference": "PAY-TEST-001",
+          "eligible": true,
+          "amountMinor": 500000,
+          "currency": "NGN",
+          "expectedCreditCount": 1
+        },
+        "observed": {
+          "reference": "PAY-TEST-001",
+          "status": "PAID",
+          "currency": "NGN",
+          "creditedAmountMinor": 500000,
+          "creditCount": 1,
+          "ledgerEntries": [
+            {
+              "id": "credit-001",
+              "type": "payment",
+              "amountMinor": 500000,
+              "currency": "NGN"
+            }
+          ]
+        },
+        "verification": {
+          "passed": true,
+          "violations": []
+        },
+        "financiallyVerified": true,
+        "financialOutcome": "PASS",
+        "financialAssertionExercised": true,
+        "overallOutcome": "PASS",
+        "deliveryAssessment": "PASS",
+        "deliveries": [
+          {
+            "deliveryId": "delivery-001",
+            "participantId": "sequential-1",
+            "reference": "PAY-TEST-001",
+            "eventId": "evt_example_1",
+            "eventType": "collection.succeeded",
+            "startedAt": "2026-11-28T10:00:00.000Z",
+            "completedAt": "2026-11-28T10:00:00.020Z",
+            "status": 202,
+            "expectedStatus": "2xx",
+            "deliveryOutcome": "passed"
+          },
+          {
+            "deliveryId": "delivery-002",
+            "participantId": "sequential-2",
+            "reference": "PAY-TEST-001",
+            "eventId": "evt_example_1",
+            "eventType": "collection.succeeded",
+            "startedAt": "2026-11-28T10:00:00.020Z",
+            "completedAt": "2026-11-28T10:00:00.040Z",
+            "status": 202,
+            "expectedStatus": ["2xx", 400, 409, 422],
+            "deliveryOutcome": "passed"
+          }
+        ],
+        "errors": [],
+        "startedAt": "2026-11-28T10:00:00.000Z",
+        "completedAt": "2026-11-28T10:00:00.042Z"
+      }
+    }
+  }
+]
+```
+
+Fields such as `deliveryWarnings`, `deliveryFailures`, and `payments` appear
+when applicable. Use the structured outcome fields instead of inferring
+financial correctness from HTTP statuses.
 
 ```bash
 pnpm exec bachsproof test --json > bachsproof-results.json
 ```
 
-This is application verification, not provider setup. If you still need to
-create a Bachs sandbox checkout or inspect a real signed delivery, use the
-official [Bachs CLI and local webhook testing guide](https://docs.bachs.io/developer-portal/local-testing).
+This command tests your application with local Bachs-shaped fixtures. It does
+not create a Bachs sandbox checkout. Use the official
+[Bachs local webhook testing guide](https://docs.bachs.io/developer-portal/local-testing)
+when you need to inspect real sandbox deliveries.

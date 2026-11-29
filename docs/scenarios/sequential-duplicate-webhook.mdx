@@ -1,28 +1,35 @@
 ---
 title: "Sequential duplicate webhook"
-description: "Check that repeated delivery creates one credit."
+description: "Verify that two sequential deliveries of one event create one credit."
 ---
 
-## What it tests
+## What BachsProof sends
 
-BachsProof sends the same successful payment event twice, one after the other.
-This represents a retry or duplicate delivery. Bachs documents webhook delivery
-as at-least-once in its [webhook guide](https://docs.bachs.io/guides/webhooks/overview),
-so your application must make repeated delivery safe.
+BachsProof creates one application payment, then sends the same
+`collection.succeeded` event twice, one delivery after the other. Both
+deliveries have the same event ID and payment reference.
 
-## Why it matters
+This models at-least-once webhook delivery. The customer paid once, so a retry
+must not grant value twice.
 
-The customer paid once. A second delivery must not give the customer a second
-credit or grant access twice.
+## HTTP expectations
 
-## What the application should do
+- First delivery: `2xx`
+- Duplicate delivery: `2xx`, `400`, `409`, or `422`
 
-Find the prepared payment, process the first event, and treat the second event
-as a safe no-op. A durable event record, a payment-level uniqueness rule, or
-both can support this behavior.
+An allowed `4xx` on the duplicate is reported as an expected-rejection delivery
+warning. Any other response is a delivery failure.
 
-## Pass and fail
+## Required financial state
 
-The test passes when the ledger has exactly one credit for the expected amount
-and currency. Two credits fail `INV-001` and the aggregate amount check. A
-missing credit fails the completion rule.
+The prepared reference must have exactly one credit for the configured amount
+and currency. Use a durable event record, a payment-level uniqueness rule, or a
+transactional ledger constraint so the second delivery is a safe no-op.
+
+Your `verify()` query must return every matching credit. Fetching only the first
+row would hide the duplicate this scenario is meant to detect.
+
+The financial result is `PASS` for one correct credit and `FAIL` for a missing,
+duplicate, or incorrect credit. If a delivery fails and verification finds no
+credit, ledger row, or terminal state proving the scenario ran, the result is
+`UNVERIFIED`.

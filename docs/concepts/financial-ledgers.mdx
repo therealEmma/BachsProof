@@ -28,6 +28,7 @@ Your `verify(reference)` callback can return a small summary plus ledger rows:
 
 ```js
 {
+  reference: "payment-123",
   creditCount: 1,
   creditedAmountMinor: 500000,
   currency: "NGN",
@@ -41,6 +42,21 @@ BachsProof compares this observed state with the scenario's expected result.
 It does not infer an amount or currency from the configuration when your
 records are missing. See [Verifying financial records](/testing/verifying-financial-records)
 for a complete database example.
+
+The query must be deliberately inclusive. Return all ledger rows connected to
+the prepared payment and, when your schema uses them, the event identifiers in
+the optional verification context. Do not select only the first credit, only a
+credit with the expected amount, or only a credit with the configured currency.
+Duplicate, wrong-amount, wrong-currency, and otherwise unexpected rows are the
+evidence BachsProof needs to detect a failure.
+
+Make `creditCount`, `creditedAmountMinor`, and the top-level `currency` describe
+the rows you actually found. BachsProof validates those summary fields directly;
+it does not reconstruct them from `ledgerEntries`.
+
+If a queue or worker has not committed its final state, return `pending: true`.
+BachsProof calls `verify()` again until the state is complete or the configured
+verification deadline expires.
 
 ## Keep the evidence tied to the payment
 

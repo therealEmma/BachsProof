@@ -1,24 +1,31 @@
 ---
 title: "Incorrect payment amount"
-description: "Check that a successful-looking event with the wrong amount creates no credit."
+description: "Verify that a successful-looking event with the wrong amount creates no credit."
 ---
 
-## What it tests
+## What BachsProof sends
 
-BachsProof prepares a payment for the configured amount, then sends a successful
-event with the same reference and a different amount.
+BachsProof prepares a payment for the configured amount, then sends a
+`collection.succeeded` event with the same reference and an amount one minor
+unit higher.
 
-## Why it matters
+The fixture is intentionally modified after creation. It tests application-side
+amount validation; it does not claim that Bachs emits an invalid successful
+event.
 
-Crediting the requested order amount without checking the amount in the event
-can give a customer more value than they paid for.
+## HTTP expectations
 
-## What the application should do
+The delivery may return `2xx`, `400`, or `422`. `409` is not allowed for this
+scenario. An allowed `4xx` is an expected-rejection warning; any other response
+is a delivery failure.
 
-Compare the event amount with the application payment before creating the
-ledger entry. Reject or ignore the mismatch and keep the payment uncredited.
+## Required financial state
 
-## Pass and fail
+Compare the event amount with the stored payment before writing the ledger. The
+prepared reference must have zero credits.
 
-The test passes when no incorrect credit is committed. A credit for the wrong
-amount fails `INV-002`, `INV-004`, or the aggregate financial checks.
+`verify()` must query all credits for the reference. Do not filter the query to
+the expected amount, because that would hide the wrong-amount credit this test
+is designed to find. Zero credits after the bounded observation window is
+`PASS`; any credit is `FAIL`. A timeout or insufficient evidence is
+`UNVERIFIED`.

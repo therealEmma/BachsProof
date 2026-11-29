@@ -1,27 +1,31 @@
 ---
 title: "Cross-event duplicate payment"
-description: "Check that two event types for one payment create one credit."
+description: "Verify that two successful event types for one payment create one credit."
 ---
 
-## What it tests
+## What BachsProof sends
 
-BachsProof sends two successful event types for the same payment reference.
-This mirrors the provider flow where checkout and collection events can both
-refer to one payment. See the official [Bachs payment flow](https://docs.bachs.io/concepts/overview)
-for the provider-side event relationship.
+BachsProof sends `checkout.completed` and `collection.succeeded` concurrently.
+The events have different event IDs but refer to the same prepared payment and
+provider charge.
 
-## Why it matters
+Deduplicating only by event ID is not enough: two valid event types can describe
+one business payment.
 
-Deduplicating only by event ID is not enough when two different events describe
-the same business payment. The application must protect the financial effect at
-the payment or charge level too.
+## HTTP expectations
 
-## What the application should do
+Each delivery may return `2xx`, `400`, `409`, or `422`. An allowed `4xx` is an
+expected-rejection warning. Regardless of those responses, the final financial
+state must contain one correct credit. Any other response is a delivery
+failure.
 
-Validate both events, resolve them to the same payment, and create one ledger
-credit. The second event should be recorded or ignored without adding money.
+## Required financial state
 
-## Pass and fail
+Resolve both events to the same application payment and protect the financial
+effect at the payment or charge level. Record or ignore the second event without
+adding money again.
 
-The test passes with one correct credit. A second credit fails `INV-001`; a
-wrong total fails the aggregate and amount checks.
+`verify()` must retrieve all records created by either event, including rows
+with different event IDs. One correct credit is `PASS`; a missing, duplicate,
+or incorrect credit is `FAIL`. Insufficient evidence after delivery failure is
+`UNVERIFIED`.

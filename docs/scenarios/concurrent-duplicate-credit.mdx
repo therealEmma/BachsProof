@@ -1,30 +1,34 @@
 ---
 title: "Concurrent duplicate credit"
-description: "Check duplicate-credit handling with ordinary concurrent requests."
+description: "Verify that overlapping deliveries of one event create one credit."
 ---
 
-## What it tests
+## What BachsProof sends
 
-BachsProof creates one payment and sends overlapping successful webhooks for
-the same reference.
+BachsProof creates one application payment and sends the same
+`collection.succeeded` event in overlapping requests. The default run sends two
+deliveries with the same event ID and payment reference.
 
-## Why it matters
+Two workers can both read a pending payment before either commits. A
+check-then-insert handler can therefore create two credits even when each
+request looks valid by itself.
 
-Two workers can read the same pending payment before either worker commits. A
-check-then-insert handler can therefore create two credits even though each
-request looked valid by itself.
+## HTTP expectations
 
-## What the application should do
+Each concurrent delivery may return `2xx`, `400`, `409`, or `422`. An allowed
+`4xx` is an expected-rejection warning; it does not remove the requirement for
+one correct credit. Any other response is a delivery failure.
 
-Use a transaction, a database uniqueness rule, or another durable application
-guard so that one request creates the credit and the other becomes a safe
-duplicate path.
+## Required financial state
 
-## Pass and fail
+The prepared reference must have exactly one credit for the configured amount
+and currency. Protect the financial write with a transaction, database
+uniqueness rule, or another durable concurrency guard.
 
-The test passes when the reference has one correct credit. Two credits fail
-`INV-001` and expose the duplicate amount in the report. A passing run does not
-prove that every possible database interleaving is safe.
+`verify()` must retrieve and count all matching credits or ledger entries, not
+only one row. One correct credit is `PASS`; two credits, a wrong total, or no
+credit is `FAIL` once the scenario was exercised. Insufficient evidence after a
+delivery failure is `UNVERIFIED`.
 
-This is ordinary concurrency. It can expose a race, but it cannot guarantee
-that every operating-system and database interleaving is reproduced.
+This is ordinary request concurrency. It can expose a race, but it cannot
+reproduce every possible operating-system or database interleaving.

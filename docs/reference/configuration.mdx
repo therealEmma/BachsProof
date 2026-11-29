@@ -1,32 +1,219 @@
 ---
 title: "Configuration"
-description: "Reference for the small BachsProof v2 configuration object."
+description: "Configure payment preparation, financial verification, scenarios, and asynchronous processing."
 ---
 
-| Property | Required | Meaning |
-| --- | --- | --- |
-| `webhookUrl` | yes | Complete HTTP(S) URL of the isolated webhook route |
-| `secret` | yes | Test-only webhook signing secret |
-| `amountMinor` | yes | Non-negative safe integer amount in minor units |
-| `currency` | yes | Three-letter ISO currency code |
-| `createPayment` | yes | Creates a fresh application payment and returns its reference |
-| `verify` | yes | Reads committed financial state |
-| `scenarios` | no | Scenario identifiers to run; omitted means the five default scenarios |
-| `verificationTimeoutMs` | no | Extra time for asynchronous financial processing |
+A BachsProof config connects generated webhook deliveries to your isolated test
+application. It has two callbacks: `createPayment()` prepares a real application
+record, and `verify()` reads the financial records produced by the application.
 
-Provider adapters, signing objects, scenario definitions, replay settings,
-checkpoints, race controllers, and synthetic-reference switches are not part of
-the v2 configuration. BachsProof signs generated test events automatically.
+```ts
+import { defineConfig } from "@bachsproof/cli";
 
-The `secret` is for the test endpoint only. Your application should continue to
-verify Bachs webhook signatures as described in the official
-[webhook guide](https://docs.bachs.io/guides/webhooks/overview). The Bachs API
-key and the API's [Idempotency-Key](https://docs.bachs.io/guides/idempotency)
-are separate provider-side concerns.
+export default defineConfig({
+  webhookUrl: "http://127.0.0.1:3000/webhooks/bachs",
+  secret: process.env.BACHS_WEBHOOK_SECRET ?? "",
+  amountMinor: 500_000,
+  currency: "NGN",
 
-The default suite is sequential duplicate webhook, concurrent duplicate credit,
-concurrent unique payments, incorrect payment amount, and incorrect payment
-currency. Add optional scenarios such as `underpaid-payment` or
-`failed-payment` when your integration supports those provider states. The
-`--name` CLI option can run any supported scenario, even when it is not in the
-configured subset.
+  async createPayment({ scenario, amountMinor, currency, paymentIndex }) {
+    const payment = await testApplication.createPayment({
+      scenario,
+      amountMinor,
+      currency,
+      paymentIndex
+    });
+    return payment.reference;
+  },
+
+  async verify(reference) {
+    const payment = await database.payments.findByReference(reference);
+    const credits = await database.ledger.findAllByPaymentReference(reference);
+
+    return {
+      reference,
+      creditCount: credits.length,
+      creditedAmountMinor: credits.reduce((total, row) => total + row.amountMinor, 0),
+      // Report the currency actually credited; fall back to the payment only
+      // when no credit exists.
+      currency: credits[0]?.currency ?? payment.currency,
+      status: payment.status,
+      pending: payment.status === "PROCESSING",
+      ledgerEntries: credits.map((row) => ({
+        id: String(row.id),
+        type: row.type,
+        amountMinor: row.amountMinor,
+        currency: row.currency
+      }))
+    };
+  },
+
+  // Optional. The current runner waits 10 seconds by default.
+  verificationTimeoutMs: 20_000
+});
+```
+
+Use an isolated application, database, queue, and webhook secret. BachsProof
+creates signed local fixtures; it does not call Bachs or move money.
+
+## Properties
+
+| Property | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `webhookUrl` | `string` | yes | Complete `http:` or `https:` URL of the isolated Bachs webhook route |
+| `secret` | `string` | yes | Non-empty test webhook secret used to sign generated deliveries |
+| `amountMinor` | `number` | yes | Non-negative safe integer in minor units |
+| `currency` | `string` | yes | Three uppercase letters, such as `NGN` or `USD` |
+| `createPayment` | `PaymentReferenceCreator` | yes | Creates a fresh application payment and returns its non-empty reference |
+| `verify` | `FinancialVerifier` | yes | Reads committed application and ledger state for the requested reference |
+| `scenarios` | `ScenarioName[]` | no | Non-empty list of scenario identifiers; omitted means the five default scenarios |
+| `verificationTimeoutMs` | `number` | no | Positive safe integer; maximum financial observation time per payment reference. Default: `10_000` |
+
+Provider adapters, signing objects, delivery plans, and concurrency controllers
+are not configuration properties. The CLI supplies the Bachs mock adapter,
+signs the exact request body, and uses two participants for the concurrent
+default scenarios.
+
+## `createPayment()`
+
+The exact callback type is:
+
+```ts
+type PaymentReferenceCreator = (
+  context: PaymentPreparationContext
+) => Promise<string> | string;
+
+interface PaymentPreparationContext {
+  scenario: ScenarioName;
+  amountMinor: number;
+  currency: string;
+  paymentIndex: number; // zero based
+  paymentCount: number;
+}
+```
+
+Create a new payment or order in the isolated application for every call. Do
+not return a synthetic string that has no matching application record.
+References must be non-empty and unique across the selected run.
+`concurrent-unique-payments` prepares one reference per participant; the other
+scenarios prepare one reference.
+
+## `verify()`
+
+The exact callback type is:
+
+```ts
+type FinancialVerifier = (
+  reference: string,
+  context?: FinancialVerificationContext
+) => Promise<FinancialVerificationInput> | FinancialVerificationInput;
+
+interface FinancialVerificationInput {
+  reference: string;
+  creditCount: number;
+  creditedAmountMinor: number | bigint | string;
+  currency: string;
+  status?: string;
+  pending?: boolean;
+  ledgerEntries?: Array<{
+    id: string;
+    type: string;
+    amountMinor: number | bigint | string;
+    currency?: string;
+  }>;
+}
+```
+
+`creditCount` must be a non-negative safe integer. Monetary values can be a
+non-negative safe integer, a `bigint`, or an integer digit string that fits in
+JavaScript's safe-integer range. They are always minor units, never decimal
+major-unit strings. BachsProof uppercases returned currencies. If `status` is
+omitted it becomes `UNKNOWN`; if `ledgerEntries` is omitted it becomes an empty
+array.
+
+BachsProof does not derive `creditCount`, `creditedAmountMinor`, or the top-level
+`currency` from `ledgerEntries`. The invariant evaluator uses those top-level
+summary fields, so calculate them from the complete record set and keep them
+consistent with the returned entries. When a credit exists, report the currency
+actually credited rather than automatically copying the payment's expected
+currency.
+
+Read **all** financial records associated with the payment reference. Do not
+filter the query to the expected event ID, amount, currency, or first credit.
+Duplicate credits, wrong amounts, wrong currencies, and otherwise unexpected
+ledger rows are the evidence BachsProof needs to detect a failure. Return those
+rows in `creditCount`, `creditedAmountMinor`, `currency`, and `ledgerEntries`.
+
+The optional second argument identifies what BachsProof delivered:
+
+```ts
+interface FinancialVerificationContext {
+  scenario: ScenarioName;
+  paymentReference: string;
+  expected: ExpectedPaymentState;
+  expectedOutcome: {
+    eligible: boolean;
+    expectedCreditCount: number;
+    amountMinor: number;
+    currency: string;
+  };
+  events: PaymentEvent[];
+  eventIdentifiers: string[];
+  deliveries: DeliveryRecord[];
+}
+```
+
+Use this context to correlate records, not to manufacture the returned state.
+The returned values must come from the application's committed database state.
+
+### Asynchronous processing
+
+BachsProof calls `verify()` repeatedly until the state is complete or the
+deadline expires. Return `pending: true` while a queue or background worker is
+still processing. The callback must therefore be safe to call more than once.
+For no-credit scenarios, the runner observes the zero-credit state briefly to
+catch late writes before passing it.
+
+A verifier that remains pending, hangs, throws, or cannot provide enough
+evidence produces `UNVERIFIED`; it is not treated as a zero balance. For an
+eligible payment, a completed non-pending state that still has no credit at the
+deadline is usable evidence and fails the Completion invariant instead. If a
+delivery failed, include a real terminal application `status` or relevant
+ledger rows so BachsProof can tell that the scenario was meaningfully exercised.
+An empty `UNKNOWN` or `PENDING` state after a failed delivery is insufficient
+evidence and remains `UNVERIFIED`.
+
+## Scenario identifiers and HTTP expectations
+
+The default suite contains the first three scenarios below plus the two
+incorrect-payment scenarios. Configure `scenarios` to run a different subset,
+or use `--name` to run any one scenario.
+
+An allowed `2xx` is a successful delivery. An allowed `400`, `409`, or `422` is
+an expected application rejection and creates a delivery warning, not a
+financial failure. The financial expectation is always checked from the
+database independently.
+
+| Scenario identifier | Deliveries, in delivery order | Allowed HTTP response per delivery | Financial expectation |
+| --- | --- | --- | --- |
+| `sequential-duplicate-webhook` | The same `collection.succeeded` event twice | first: `2xx`; second: `2xx`, `400`, `409`, or `422` | Exactly one correct credit |
+| `concurrent-duplicate-credit` | The same `collection.succeeded` event to every concurrent participant | each: `2xx`, `400`, `409`, or `422` | Exactly one correct credit |
+| `concurrent-unique-payments` | One distinct `collection.succeeded` event for each prepared payment | each: `2xx` | Exactly one correct credit per payment |
+| `cross-event-duplicate-payment` | `checkout.completed` and `collection.succeeded` concurrently for one payment | each: `2xx`, `400`, `409`, or `422` | Exactly one correct credit |
+| `out-of-order-events` | Newer `collection.succeeded`, then older `checkout.expired` | success: `2xx`; stale expiry: `2xx`, `400`, `409`, or `422` | The successful credit remains exactly once |
+| `incomplete-checkout` | `checkout.completed` with no payment, charge, or amount | `2xx`, `400`, `409`, or `422` | No credit |
+| `expired-checkout` | `checkout.expired` with no charge | `2xx`, `400`, `409`, or `422` | No credit |
+| `incorrect-payment-amount` | `collection.succeeded` with an amount one minor unit too high | `2xx`, `400`, or `422` | No credit |
+| `incorrect-payment-currency` | `collection.succeeded` with an unexpected currency | `2xx`, `400`, or `422` | No credit |
+| `underpaid-payment` | `collection.underpaid` for half the expected amount | `2xx`, `400`, `409`, or `422` | No credit |
+| `failed-payment` | `collection.failed` | `2xx`, `400`, `409`, or `422` | No credit |
+
+`401` and `403` are authentication or authorization failures, `429` is a rate
+limit failure, `5xx` is a server-side failure, and redirects are never followed.
+Those responses are delivery failures even if the financial assessment later
+passes.
+
+The `secret` belongs only to the test endpoint. Your handler should keep its
+normal Bachs signature verification. The Bachs API key and
+[Idempotency-Key](https://docs.bachs.io/guides/idempotency) are separate
+provider-side concerns.

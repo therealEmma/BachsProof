@@ -1,26 +1,28 @@
 ---
 title: "Expired checkout"
-description: "Check that an expired checkout creates no credit."
+description: "Verify that an expired checkout with no charge creates no credit."
 ---
 
-## What it tests
+## What BachsProof sends
 
-BachsProof sends a checkout-expired event without a successful collection. The
-official [checkout.expired event](https://docs.bachs.io/guides/webhooks/events/checkout-expired)
-describes an open checkout that expired before completion.
+BachsProof sends `checkout.expired` for the prepared reference. The fixture has
+an expired timestamp, no completed timestamp, no payment status, and no charge.
 
-## Why it matters
+Expiry is not money received. A later successful payment may still be handled
+by its own eligible event, so an application can keep the order available for
+that later outcome.
 
-An expired checkout should not create money in your ledger. Recording a status
-is useful; treating expiry as payment is not.
+## HTTP expectations
 
-## What the application should do
+The delivery may return `2xx`, `400`, `409`, or `422`. An allowed `4xx` is an
+expected-rejection warning. Any other response is a delivery failure.
 
-Record the expiry if your application needs it, but do not create a successful
-credit for the reference. Expiry is not always final in Bachs: a late payment
-can still be followed by `checkout.completed`, so keep the order available for
-that later event.
+## Required financial state
 
-## Pass and fail
+The prepared reference must have zero credits. The application may save the
+expiry state, but it must not add money or grant a paid entitlement.
 
-The test passes when the ledger has no credit. Any credit fails `INV-004`.
+`verify()` must include unexpected ledger rows even if the payment is marked
+expired. Zero credits after the bounded negative observation window is `PASS`;
+any credit is `FAIL`. A verification timeout, or an unexpected delivery failure
+with no meaningful persisted evidence, is `UNVERIFIED`.

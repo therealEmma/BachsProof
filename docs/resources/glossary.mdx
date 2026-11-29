@@ -4,6 +4,10 @@ description: "Plain-English terms used in BachsProof."
 ---
 
 - **Credit:** A saved financial entry that gives the customer money.
+- **Delivery assessment:** The independent `PASS`, `WARN`, or `FAIL` summary of
+  webhook HTTP and transport results.
+- **Financial outcome:** `PASS`, `FAIL`, or `UNVERIFIED`, based on committed
+  application records rather than HTTP delivery alone.
 - **Idempotency:** Handling the same event more than once without repeating its
   financial effect.
 - **Ledger:** The durable financial entries used to explain a balance.
@@ -11,3 +15,5 @@ description: "Plain-English terms used in BachsProof."
   always sent as an integer.
 - **Pending:** The application has not finished relevant background work.
 - **Scenario:** One named payment situation BachsProof sends to the webhook.
+- **Unverified:** Verification did not complete or did not provide enough
+  evidence that the scenario was meaningfully exercised.

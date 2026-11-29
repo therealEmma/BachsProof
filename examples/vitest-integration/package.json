@@ -3,7 +3,10 @@
   "version": "2.0.0",
   "private": true,
   "type": "module",
-  "scripts": { "build": "tsup" },
+  "scripts": {
+    "build": "tsup",
+    "test": "vitest run"
+  },
   "dependencies": {
     "@bachsproof/bachs": "workspace:*",
     "@bachsproof/cli": "workspace:*",
